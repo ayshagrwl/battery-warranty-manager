@@ -13,7 +13,8 @@
     --primary-light: #1e293b;
     --accent: #0284c7;
     --accent-hover: #0369a1;
-    --bg-page: #f8fafc;
+    --accent-soft: #e0f2fe;
+    --bg-page: #f1f5f9;
     --bg-card: #ffffff;
     --border: #e2e8f0;
     --border-dark: #cbd5e1;
@@ -22,11 +23,29 @@
     --success: #16a34a;
     --warning: #d97706;
     --danger: #dc2626;
-    --sidebar-width: 250px;
+    --sidebar-width: 252px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-hover: 0 8px 20px -4px rgba(15, 23, 42, 0.1);
   }
 
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  body { background-color: var(--bg-page); color: var(--text-main); font-size: 14px; line-height: 1.5; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background-color: var(--bg-page);
+    color: var(--text-main);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  input, select, textarea, button { font-family: inherit; }
+  .mono-code, [style*="font-family:monospace"] { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace !important; }
+
+  /* Subtle Scrollbars */
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.65); }
 
   /* App Shell */
   .app-container { display: flex; height: 100vh; overflow: hidden; }
@@ -34,69 +53,80 @@
   /* Sidebar */
   .sidebar {
     width: var(--sidebar-width);
-    background-color: var(--primary);
+    background: linear-gradient(180deg, #0b1220 0%, #111c33 100%);
     color: #ffffff;
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
-    transition: transform 0.25s ease;
+    transition: transform 0.25s ease, left 0.25s ease;
     z-index: 100;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
   }
   .sidebar-header {
     padding: 18px 16px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
     align-items: center;
     gap: 12px;
   }
   .sidebar-logo {
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     background: linear-gradient(135deg, #0284c7, #38bdf8);
-    border-radius: 8px;
+    border-radius: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 20px;
     font-weight: bold;
     color: #fff;
+    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.35);
+    flex-shrink: 0;
   }
-  .sidebar-title { font-size: 14px; font-weight: 700; line-height: 1.2; letter-spacing: 0.3px; }
+  .sidebar-title { font-size: 14px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
   .sidebar-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
 
-  .sidebar-nav { flex: 1; padding: 12px 8px; overflow-y: auto; }
-  .nav-section-title { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700; padding: 8px 12px 4px; letter-spacing: 0.5px; }
+  .sidebar-nav { flex: 1; padding: 12px 10px; overflow-y: auto; }
+  .nav-section-title { font-size: 10px; text-transform: uppercase; color: #94a3b8; font-weight: 700; padding: 10px 12px 5px; letter-spacing: 0.08em; opacity: 0.78; }
   .nav-item {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 9px 12px;
-    border-radius: 6px;
+    border-radius: 8px;
     color: #cbd5e1;
     text-decoration: none;
     cursor: pointer;
     font-size: 13px;
     font-weight: 500;
-    transition: all 0.15s;
-    margin-bottom: 2px;
+    transition: all 0.15s ease;
+    margin-bottom: 3px;
+    border-left: 3px solid transparent;
   }
   .nav-item:hover { background-color: rgba(255, 255, 255, 0.08); color: #ffffff; }
-  .nav-item.active { background-color: var(--accent); color: #ffffff; font-weight: 600; }
-  .nav-icon { font-size: 16px; width: 20px; text-align: center; }
+  .nav-item.active {
+    background: linear-gradient(90deg, rgba(2, 132, 199, 0.92), rgba(3, 105, 161, 0.88));
+    color: #ffffff;
+    font-weight: 600;
+    border-left-color: #7dd3fc;
+    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25);
+  }
+  .nav-icon { font-size: 15px; width: 20px; text-align: center; flex-shrink: 0; }
   .nav-badge {
     margin-left: auto;
     font-size: 11px;
-    padding: 2px 7px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.2);
-    font-weight: bold;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.16);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
   }
   .nav-badge.danger { background: #ef4444; color: #fff; }
   .nav-badge.warning { background: #f59e0b; color: #fff; }
 
   .sidebar-footer {
-    padding: 14px 16px;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 13px 16px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
     font-size: 11px;
     color: #94a3b8;
     display: flex;
@@ -109,141 +139,176 @@
 
   /* Top Bar */
   .topbar {
-    height: 60px;
-    background-color: var(--bg-card);
+    height: 62px;
+    background-color: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--border);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 20px;
+    padding: 0 22px;
     z-index: 10;
   }
-  .topbar-left { display: flex; align-items: center; gap: 14px; flex: 1; max-width: 550px; }
+  .topbar-left { display: flex; align-items: center; gap: 14px; flex: 1; max-width: 560px; }
   .mobile-toggle {
     display: none;
-    background: none;
-    border: none;
-    font-size: 22px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 10px;
+    font-size: 18px;
     cursor: pointer;
     color: var(--text-main);
   }
   .search-wrapper { position: relative; width: 100%; }
   .search-input {
     width: 100%;
-    padding: 8px 12px 8px 36px;
+    padding: 9px 14px 9px 38px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
     font-size: 13px;
     outline: none;
-    background: #f1f5f9;
+    background: #f8fafc;
     transition: all 0.2s;
   }
-  .search-input:focus { background: #ffffff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15); }
-  .search-icon { position: absolute; left: 12px; top: 9px; color: var(--text-muted); font-size: 14px; }
+  .search-input:focus { background: #ffffff; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14); }
+  .search-icon { position: absolute; left: 13px; top: 9px; color: var(--text-muted); font-size: 14px; }
 
-  .topbar-right { display: flex; align-items: center; gap: 12px; }
+  .topbar-right { display: flex; align-items: center; gap: 10px; }
   .user-badge {
     display: flex;
     align-items: center;
     gap: 8px;
     font-size: 12px;
-    color: var(--text-muted);
-    background: #f1f5f9;
-    padding: 5px 10px;
-    border-radius: 20px;
+    font-weight: 600;
+    color: var(--text-main);
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    padding: 4px 11px 4px 5px;
+    border-radius: 99px;
   }
   .user-avatar {
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
-    background: var(--accent);
+    background: linear-gradient(135deg, #0284c7, #0369a1);
     color: #fff;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    font-weight: bold;
+    font-size: 10px;
+    font-weight: 700;
   }
 
   /* Content Body */
-  .content-area { flex: 1; overflow-y: auto; padding: 24px; }
+  .content-area { flex: 1; overflow-y: auto; padding: 24px 26px 80px; }
 
   /* View Header */
   .view-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
     margin-bottom: 20px;
   }
-  .view-title { font-size: 20px; font-weight: 700; color: var(--text-main); }
-  .view-subtitle { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
+  .view-title { font-size: 21px; font-weight: 800; color: var(--text-main); letter-spacing: -0.02em; }
+  .view-subtitle { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
 
   /* Buttons */
   .btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
     padding: 8px 14px;
-    border-radius: 6px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     border: 1px solid transparent;
-    transition: all 0.15s;
+    transition: all 0.15s ease;
     text-decoration: none;
+    white-space: nowrap;
   }
-  .btn-primary { background-color: var(--accent); color: #ffffff; }
-  .btn-primary:hover { background-color: var(--accent-hover); }
-  .btn-secondary { background-color: #ffffff; color: var(--text-main); border-color: var(--border-dark); }
-  .btn-secondary:hover { background-color: #f1f5f9; }
-  .btn-success { background-color: var(--success); color: #ffffff; }
-  .btn-success:hover { background-color: #15803d; }
-  .btn-danger { background-color: var(--danger); color: #ffffff; }
-  .btn-danger:hover { background-color: #b91c1c; }
-  .btn-sm { padding: 4px 10px; font-size: 12px; }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: linear-gradient(180deg, #0284c7, #0369a1); color: #ffffff; box-shadow: 0 1px 2px rgba(2, 132, 199, 0.28); }
+  .btn-primary:hover { background: linear-gradient(180deg, #0369a1, #075985); box-shadow: 0 3px 8px rgba(2, 132, 199, 0.3); }
+  .btn-secondary { background-color: #ffffff; color: var(--text-main); border-color: var(--border-dark); box-shadow: var(--shadow-sm); }
+  .btn-secondary:hover { background-color: #f8fafc; border-color: #94a3b8; }
+  .btn-success { background: linear-gradient(180deg, #16a34a, #15803d); color: #ffffff; box-shadow: 0 1px 2px rgba(22, 163, 74, 0.25); }
+  .btn-success:hover { background: linear-gradient(180deg, #15803d, #166534); }
+  .btn-warning { background: linear-gradient(180deg, #f59e0b, #d97706); color: #ffffff; }
+  .btn-warning:hover { background: linear-gradient(180deg, #d97706, #b45309); }
+  .btn-danger { background: linear-gradient(180deg, #dc2626, #b91c1c); color: #ffffff; }
+  .btn-danger:hover { background: linear-gradient(180deg, #b91c1c, #991b1b); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+  .btn-xs-note {
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 6px;
+    background: #f0f9ff;
+    color: #0369a1;
+    border: 1px dashed #7dd3fc;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+    transition: all 0.15s;
+  }
+  .btn-xs-note:hover { background: #e0f2fe; border-style: solid; }
 
   /* KPI Grid */
   .kpi-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 16px;
-    margin-bottom: 24px;
+    gap: 14px;
+    margin-bottom: 22px;
   }
   .kpi-card {
     background: var(--bg-card);
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 16px;
+    border-radius: 12px;
+    padding: 16px 18px;
     display: flex;
     align-items: center;
     gap: 14px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    box-shadow: var(--shadow-card);
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
   }
+  .kpi-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); border-color: #bae6fd; }
   .kpi-icon {
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 22px;
+    font-size: 21px;
+    flex-shrink: 0;
   }
   .kpi-icon.blue { background: #e0f2fe; color: #0284c7; }
   .kpi-icon.amber { background: #fef3c7; color: #d97706; }
   .kpi-icon.green { background: #dcfce7; color: #16a34a; }
   .kpi-icon.red { background: #fee2e2; color: #dc2626; }
   .kpi-icon.purple { background: #f3e8ff; color: #9333ea; }
-  .kpi-val { font-size: 24px; font-weight: 700; color: var(--text-main); line-height: 1.1; }
-  .kpi-label { font-size: 12px; color: var(--text-muted); margin-top: 2px; font-weight: 500; }
+  .kpi-val { font-size: 24px; font-weight: 800; color: var(--text-main); line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .kpi-label { font-size: 12px; color: var(--text-muted); margin-top: 3px; font-weight: 500; }
 
   /* Alert Banners */
   .attention-box {
-    background: #fff;
+    background: #ffffff;
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 18px;
-    margin-bottom: 24px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    border-left: 4px solid #e11d48;
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin-bottom: 22px;
+    box-shadow: var(--shadow-card);
   }
   .attention-header {
     display: flex;
@@ -251,7 +316,7 @@
     gap: 8px;
     font-size: 15px;
     font-weight: 700;
-    color: #991b1b;
+    color: #9f1239;
     margin-bottom: 12px;
   }
   .attention-grid {
@@ -260,25 +325,25 @@
     gap: 12px;
   }
   .attention-item {
-    background: #fff1f2;
+    background: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
     border: 1px solid #fecdd3;
-    border-radius: 8px;
-    padding: 12px;
+    border-radius: 10px;
+    padding: 13px 14px;
     cursor: pointer;
-    transition: transform 0.15s;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
   }
-  .attention-item:hover { transform: translateY(-2px); box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
-  .attention-count { font-size: 20px; font-weight: 800; color: #be123c; }
-  .attention-desc { font-size: 12px; color: #4c0519; margin-top: 2px; font-weight: 500; }
+  .attention-item:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(190, 18, 60, 0.1); }
+  .attention-count { font-size: 22px; font-weight: 800; color: #be123c; font-variant-numeric: tabular-nums; }
+  .attention-desc { font-size: 12px; color: #4c0519; margin-top: 3px; font-weight: 500; line-height: 1.4; }
 
   /* Tables */
   .card-table {
     background: var(--bg-card);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     overflow: hidden;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
-    margin-bottom: 24px;
+    box-shadow: var(--shadow-card);
+    margin-bottom: 22px;
   }
   .table-header-bar {
     padding: 14px 18px;
@@ -286,18 +351,19 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #ffffff;
+    background: linear-gradient(to bottom, #ffffff, #fafbfc);
   }
-  .table-title { font-size: 15px; font-weight: 700; }
+  .table-title { font-size: 15px; font-weight: 700; color: var(--text-main); }
   .table-filter-bar { display: flex; gap: 10px; }
   .table-responsive { width: 100%; overflow-x: auto; }
   table.data-table { width: 100%; border-collapse: collapse; text-align: left; }
   table.data-table th {
     background: #f8fafc;
-    padding: 10px 14px;
+    padding: 11px 14px;
     font-size: 11px;
     font-weight: 700;
     text-transform: uppercase;
+    letter-spacing: 0.05em;
     color: var(--text-muted);
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
@@ -305,19 +371,20 @@
   table.data-table td {
     padding: 12px 14px;
     font-size: 13px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid #f1f5f9;
     vertical-align: middle;
   }
+  table.data-table tbody tr:last-child td { border-bottom: none; }
   table.data-table tr:hover td { background-color: #f8fafc; }
   .serial-badge {
-    font-family: monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     font-size: 12px;
-    font-weight: bold;
+    font-weight: 700;
     background: #f1f5f9;
-    padding: 2px 6px;
-    border-radius: 4px;
+    padding: 3px 7px;
+    border-radius: 6px;
     border: 1px solid #cbd5e1;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.4px;
   }
 
   /* Status Badges */
@@ -327,10 +394,10 @@
     gap: 4px;
     font-size: 11px;
     font-weight: 700;
-    padding: 3px 8px;
-    border-radius: 12px;
+    padding: 3px 9px;
+    border-radius: 99px;
     text-transform: uppercase;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.03em;
     white-space: nowrap;
   }
   .badge-received { background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; }
@@ -347,7 +414,7 @@
   .badge-closed { background: #e2e8f0; color: #1e293b; border: 1px solid #94a3b8; }
 
   /* Ageing Pills */
-  .ageing-pill { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
+  .ageing-pill { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
   .ageing-0-7 { background: #dcfce7; color: #15803d; }
   .ageing-8-15 { background: #fef9c3; color: #854d0e; }
   .ageing-16-30 { background: #ffedd5; color: #c2410c; }
@@ -357,10 +424,10 @@
   .form-card {
     background: var(--bg-card);
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 24px;
     max-width: 900px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    box-shadow: var(--shadow-card);
   }
   .form-section-header {
     font-size: 14px;
@@ -379,14 +446,14 @@
     gap: 16px;
     margin-bottom: 12px;
   }
-  .form-group { display: flex; flex-direction: column; gap: 4px; }
-  .form-label { font-size: 12px; font-weight: 600; color: var(--text-main); }
+  .form-group { display: flex; flex-direction: column; gap: 5px; }
+  .form-label { font-size: 12px; font-weight: 600; color: #334155; }
   .form-label .req { color: var(--danger); }
   .form-control, .form-select {
     width: 100%;
     padding: 8px 12px;
     border: 1px solid var(--border-dark);
-    border-radius: 6px;
+    border-radius: 8px;
     font-size: 13px;
     outline: none;
     transition: all 0.15s;
@@ -434,7 +501,7 @@
     bottom: 0 !important;
     width: 100% !important;
     height: 100% !important;
-    background: rgba(15, 23, 42, 0.65) !important;
+    background: rgba(15, 23, 42, 0.62) !important;
     backdrop-filter: blur(4px) !important;
     -webkit-backdrop-filter: blur(4px) !important;
     z-index: 100000 !important;
@@ -444,47 +511,76 @@
     position: relative !important;
     z-index: 100001 !important;
     background: #ffffff !important;
-    border-radius: 12px !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 14px !important;
     width: 95% !important;
     max-width: 680px !important;
     max-height: 90vh !important;
     display: flex !important;
     flex-direction: column !important;
-    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35) !important;
+    box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35) !important;
     animation: modalPopIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) !important;
     overflow: hidden !important;
   }
   @keyframes modalPopIn {
-    0% { opacity: 0; transform: translateY(20px) scale(0.97); }
+    0% { opacity: 0; transform: translateY(16px) scale(0.98); }
     100% { opacity: 1; transform: translateY(0) scale(1); }
   }
   .modal-header {
-    padding: 16px 20px;
+    padding: 16px 22px;
     border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #ffffff;
+    background: linear-gradient(to bottom, #ffffff, #f8fafc);
     flex-shrink: 0;
   }
-  .modal-title { font-size: 16px; font-weight: 700; color: var(--text-main); margin: 0; }
+  .modal-title { font-size: 16px; font-weight: 800; color: var(--text-main); margin: 0; letter-spacing: -0.01em; }
   .modal-close {
     background: none;
     border: none;
-    font-size: 26px;
+    font-size: 24px;
     line-height: 1;
     color: var(--text-muted);
     cursor: pointer;
-    padding: 2px 6px;
-    border-radius: 4px;
+    padding: 4px 8px;
+    border-radius: 8px;
     transition: all 0.15s;
   }
   .modal-close:hover { color: var(--danger); background: #fee2e2; }
   .modal-body {
-    padding: 20px;
+    padding: 20px 22px;
     overflow-y: auto;
     flex: 1;
     max-height: calc(90vh - 130px);
+  }
+  .modal-meta-strip {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 16px;
+    font-size: 13px;
+  }
+  .internal-note-panel {
+    grid-column: span 2;
+    background: linear-gradient(180deg, #f8fafc 0%, #f0f9ff 100%);
+    border: 1px dashed #7dd3fc;
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .internal-note-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 12px;
+    color: #0369a1;
+    background: #e0f2fe;
+    border: 1px solid #bae6fd;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-top: 8px;
+    line-height: 1.4;
   }
   .modal-footer {
     padding: 14px 20px;
@@ -759,8 +855,9 @@
     margin-bottom: 16px;
     background: var(--bg-card);
     padding: 12px 16px;
-    border-radius: 10px;
+    border-radius: 12px;
     border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
   }
   .view-toolbar-left {
     display: flex;
@@ -776,15 +873,16 @@
   }
   .table-search-input {
     min-width: 240px;
-    padding: 7px 12px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    padding: 8px 12px;
+    border: 1px solid var(--border-dark);
+    border-radius: 8px;
     font-size: 13px;
     outline: none;
-    transition: border-color 0.15s;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }
   .table-search-input:focus {
     border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
   }
 
   /* Quick action chip bar */
@@ -801,32 +899,32 @@
     padding: 9px 15px;
     background: #ffffff;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
     font-size: 13px;
     font-weight: 600;
     color: var(--text-main);
     cursor: pointer;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
-    transition: all 0.15s;
+    box-shadow: var(--shadow-sm);
+    transition: all 0.15s ease;
   }
   .quick-action-chip:hover {
     border-color: var(--accent);
     color: var(--accent);
-    transform: translateY(-1px);
-    box-shadow: 0 3px 6px rgba(0,0,0,0.08);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card);
   }
   .quick-action-chip .chip-icon { font-size: 16px; }
 
   /* Universal search dropdown suggestion menu */
   .search-dropdown-menu {
     position: absolute;
-    top: 44px;
+    top: 46px;
     left: 0;
     right: 0;
     background: #ffffff;
     border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+    border-radius: 12px;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
     max-height: 380px;
     overflow-y: auto;
     z-index: 1000;
@@ -859,7 +957,7 @@
     border-radius: 12px;
     padding: 16px 20px;
     margin-bottom: 22px;
-    box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    box-shadow: var(--shadow-card);
   }
   .pipeline-header {
     display: flex;
@@ -1850,7 +1948,7 @@
                     <th>Customer / Dealer</th>
                     <th>Original Model</th>
                     <th>Original Serial</th>
-                    <th>Replaced At &amp; New Model / Serial</th>
+                    <th>Replacement Location (Only For Us)</th>
                     <th>Date of Sale &amp; Expiry</th>
                     <th>Warranty</th>
                     <th>Status</th>
@@ -2467,6 +2565,7 @@
                 <option value="TEST_PASS">TEST_PASS</option>
                 <option value="TEST_REJECT">TEST_REJECT</option>
                 <option value="CLAIM_CREATE">CLAIM_CREATE</option>
+                <option value="INTERNAL_REP_NOTE">INTERNAL_REP_NOTE</option>
                 <option value="DISPATCH_COMPANY">DISPATCH_COMPANY</option>
                 <option value="REPLACEMENT_RECEIVE">REPLACEMENT_RECEIVE</option>
                 <option value="STOCK_UPDATE">STOCK_UPDATE</option>
@@ -2873,14 +2972,14 @@
           <input type="hidden" id="claim-ticket-no">
           <input type="hidden" id="claim-model-code">
 
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:16px;">
+          <div class="modal-meta-strip">
             <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-              <div><strong>Ticket:</strong> <span id="claim-view-ticket"></span> | <strong>Party:</strong> <span id="claim-view-party"></span></div>
-              <div><strong>Original Serial:</strong> <span id="claim-view-serial" style="font-family:monospace; font-weight:bold;"></span></div>
+              <div><strong>Ticket:</strong> <span id="claim-view-ticket"></span> &bull; <strong>Party:</strong> <span id="claim-view-party"></span></div>
+              <div><strong>Original Serial:</strong> <span id="claim-view-serial" class="serial-badge"></span></div>
             </div>
-            <div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
               <div><strong>Model:</strong> <span id="claim-view-model"></span></div>
-              <div id="claim-model-specs" style="display:flex; gap:6px;"></div>
+              <div id="claim-model-specs" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
             </div>
           </div>
 
@@ -2896,7 +2995,7 @@
             </div>
             <div class="form-group" style="grid-column: span 2;">
               <label class="form-label">Warranty Eligibility Breakdown</label>
-              <div id="claim-calc-box" style="padding:12px; background:#f1f5f9; border-radius:8px; font-weight:500; font-size:13px; border:1px solid #e2e8f0;">
+              <div id="claim-calc-box" style="padding:12px; background:#f8fafc; border-radius:8px; font-weight:500; font-size:13px; border:1px solid #e2e8f0;">
                 Enter date of sale to calculate
               </div>
             </div>
@@ -2908,41 +3007,49 @@
               <label class="form-label">Vehicle Kilometers / Reading</label>
               <input type="text" id="claim-km" class="form-control" placeholder="e.g. 42,500 km">
             </div>
-            <div class="form-group" style="grid-column: span 2; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px;">
-              <label class="form-label" style="margin-bottom:6px;">Replacement Status / Location (Optional — Record Distributor or Dealer End Replacement)</label>
+            <div class="form-group internal-note-panel">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                <label class="form-label" style="margin:0;">Replacement Status / Location (Optional — Only For Us)</label>
+                <span class="badge badge-blue">🔒 Internal Tracking Only &bull; Keeps Claim Open</span>
+              </div>
               <select id="claim-rep-end" class="form-select" onchange="toggleClaimImmediateRep()">
-                <option value="">Not Yet Replaced — Stage for Dispatch / Replace Later</option>
-                <option value="DISTRIBUTOR_END">🏢 Battery Replaced at Distributor End (Counter / Stock Issue)</option>
-                <option value="DEALER_END">🤝 Battery Replaced at Dealer End (Dealer Stock Replacement)</option>
-                <option value="COMPANY_END">🏭 Replaced by Company / Factory Depot</option>
+                <option value="">-- No Replacement Location Note Yet (Standard Open Claim) --</option>
+                <option value="DISTRIBUTOR_END">🏢 Battery Replaced at Distributor End (Our Counter Ref)</option>
+                <option value="DEALER_END">🤝 Battery Replaced at Dealer End (Dealer Stock Ref)</option>
+                <option value="COMPANY_END">🏭 Replacement via Company / Factory Depot</option>
               </select>
+              <div class="internal-note-banner">
+                <span>ℹ️</span>
+                <span><strong>For later internal reference only:</strong> Choosing Distributor / Dealer / Company end records your location note so you can track it later. It will <strong>NOT close the claim</strong> or remove it from Active Claims / Company Dispatch.</span>
+              </div>
 
-              <div id="claim-immediate-rep-box" style="display:none; margin-top:12px; padding-top:12px; border-top:1px dashed #cbd5e1;">
+              <div id="claim-immediate-rep-box" style="display:none; margin-top:12px; padding-top:12px; border-top:1px dashed #bae6fd;">
+                <div style="font-size:11px; color:#475569; margin-bottom:8px; font-weight:600;">Optional Swap Details (Leave blank if you only want to tag the location above)</div>
                 <div class="form-grid form-grid-2" style="gap:10px;">
                   <div class="form-group">
-                    <label class="form-label" id="claim-rep-party-label">Replaced By (Distributor / Dealer Name)</label>
-                    <input type="text" id="claim-rep-party" class="form-control" list="rep-dealers-datalist" placeholder="Distributor or Dealer Name">
+                    <label class="form-label" id="claim-rep-party-label">Party Name (Distributor / Dealer)</label>
+                    <input type="text" id="claim-rep-party" class="form-control" list="rep-dealers-datalist" placeholder="Distributor or Dealer Name (Optional)">
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Replacement Date *</label>
+                    <label class="form-label">Swap / Note Date (Optional)</label>
                     <input type="date" id="claim-rep-date" class="form-control">
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Select Replacement Model (Catalog)</label>
+                    <label class="form-label">Replacement Model (Catalog — Optional)</label>
                     <select id="claim-rep-model-select" class="form-select" onchange="handleClaimRepModelSelect(this.value)">
                       <option value="">-- Select Battery Model --</option>
                     </select>
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Replacement Model Number * (Editable)</label>
+                    <label class="form-label">Replacement Model Number (Editable — Optional)</label>
                     <input type="text" id="claim-rep-model" class="form-control" placeholder="e.g. AAM-PR-00042B20R">
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Replacement Serial Number * (Text)</label>
+                    <label class="form-label">Replacement Serial Number (Optional)</label>
                     <input type="text" id="claim-rep-serial" class="form-control" placeholder="e.g. REP-0098412" style="font-family:monospace; font-weight:bold;">
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Challan / Credit Note / Ref #</label>
+                    <label class="form-label">Internal Challan / Note Ref # (Optional)</label>
                     <input type="text" id="claim-rep-ref" class="form-control" placeholder="e.g. DIST-REP-001">
                   </div>
                 </div>
@@ -2957,7 +3064,80 @@
 
           <div class="modal-footer" style="padding:16px 0 0 0; margin-top:16px;">
             <button type="button" class="btn btn-secondary" onclick="closeModal('modal-claim')">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-claim">Create Claim</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-claim">Create Open Claim</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3B. INTERNAL REPLACEMENT LOCATION / NOTE MODAL (ONLY FOR US — KEEPS CLAIM OPEN) -->
+  <div class="modal" id="modal-claim-internal-note">
+    <div class="modal-backdrop" onclick="closeModal('modal-claim-internal-note')"></div>
+    <div class="modal-content" style="max-width:620px;">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Internal Replacement Note (Only For Us)</h2>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Saved for internal reference &amp; later use &mdash; does NOT close or advance the claim</div>
+        </div>
+        <button class="modal-close" onclick="closeModal('modal-claim-internal-note')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-claim-internal-note" onsubmit="handleClaimInternalNoteSubmit(event)">
+          <input type="hidden" id="note-claim-no">
+          <div class="modal-meta-strip">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+              <div><strong>Claim:</strong> <span id="note-view-claim" style="color:var(--accent); font-weight:700;"></span> &bull; <strong>Status:</strong> <span id="note-view-status"></span></div>
+              <div><strong>Original Serial:</strong> <span id="note-view-orig-serial" class="serial-badge"></span></div>
+            </div>
+            <div style="margin-top:6px;"><strong>Original Model:</strong> <span id="note-view-model"></span></div>
+          </div>
+
+          <div class="form-grid form-grid-2">
+            <div class="form-group" style="grid-column: span 2;">
+              <label class="form-label">Replacement Status / Location (Internal Tracking Tag)</label>
+              <select id="note-rep-end" class="form-select" onchange="handleInternalNoteEndChange()">
+                <option value="">-- Clear Tag / Not Recorded Yet --</option>
+                <option value="DISTRIBUTOR_END">🏢 Battery Replaced at Distributor End (Our Counter Ref)</option>
+                <option value="DEALER_END">🤝 Battery Replaced at Dealer End (Dealer Stock Ref)</option>
+                <option value="COMPANY_END">🏭 Replacement via Company / Factory Depot</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" id="note-party-label">Party / Location Name (Optional)</label>
+              <input type="text" id="note-rep-party" class="form-control" list="rep-dealers-datalist" placeholder="Distributor or Dealer Name">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Swap / Note Date (Optional)</label>
+              <input type="date" id="note-rep-date" class="form-control">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Replacement Model (Catalog &mdash; Optional)</label>
+              <select id="note-rep-model-select" class="form-select" onchange="handleInternalNoteModelSelect(this.value)">
+                <option value="">-- Select Battery Model --</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Replacement Model Number (Optional)</label>
+              <input type="text" id="note-rep-model" class="form-control" placeholder="e.g. AAM-PR-00042B20R">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Replacement Serial Number (Optional)</label>
+              <input type="text" id="note-rep-serial" class="form-control" placeholder="e.g. REP-0098412" style="font-family:monospace; font-weight:bold;">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Reference Slip / Note # (Optional)</label>
+              <input type="text" id="note-rep-ref" class="form-control" placeholder="e.g. DIST-SWAP-14">
+            </div>
+            <div class="form-group" style="grid-column: span 2;">
+              <label class="form-label">Internal Remarks (For Later Use)</label>
+              <textarea id="note-remarks" class="form-control" rows="2" placeholder="Optional internal note for staff when company replacement arrives..."></textarea>
+            </div>
+          </div>
+
+          <div class="modal-footer" style="padding:16px 0 0 0; margin-top:16px;">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-claim-internal-note')">Cancel</button>
+            <button type="submit" class="btn btn-primary">💾 Save Internal Note (Keep Claim Open)</button>
           </div>
         </form>
       </div>
@@ -3059,26 +3239,29 @@
     </div>
   </div>
 
-  <!-- 6. RECORD REPLACEMENT RECEIVED MODAL -->
+  <!-- 6. RECORD FINAL REPLACEMENT SETTLEMENT MODAL -->
   <div class="modal" id="modal-replacement">
     <div class="modal-backdrop" onclick="closeModal('modal-replacement')"></div>
     <div class="modal-content" style="max-width:640px;">
       <div class="modal-header">
-        <h2 class="modal-title">Record Battery Replacement (Distributor / Dealer / Company)</h2>
+        <div>
+          <h2 class="modal-title">Log Final Replacement Settlement</h2>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Moves claim to ERP Stock Task &mdash; claim remains open until you explicitly close it</div>
+        </div>
         <button class="modal-close" onclick="closeModal('modal-replacement')">&times;</button>
       </div>
       <div class="modal-body">
         <form id="form-replacement" onsubmit="handleReplacementSubmit(event)">
           <input type="hidden" id="rep-claim-no">
           <datalist id="rep-dealers-datalist"></datalist>
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:16px;">
-            <div><strong>Claim:</strong> <span id="rep-view-claim"></span> | <strong>Original Model:</strong> <span id="rep-view-model"></span></div>
-            <div><strong>Original Defective Serial:</strong> <span id="rep-view-original-serial" style="font-family:monospace; font-weight:bold;"></span></div>
+          <div class="modal-meta-strip">
+            <div><strong>Claim:</strong> <span id="rep-view-claim"></span> &bull; <strong>Original Model:</strong> <span id="rep-view-model"></span></div>
+            <div style="margin-top:4px;"><strong>Original Defective Serial:</strong> <span id="rep-view-original-serial" class="serial-badge"></span></div>
           </div>
 
           <div class="form-grid form-grid-2">
             <div class="form-group" style="grid-column: span 2;">
-              <label class="form-label">Replaced At (Replacement Location / End) *</label>
+              <label class="form-label">Replaced At (Final Settlement Location / End) *</label>
               <select id="rep-replaced-end" class="form-select" required onchange="handleRepEndChange()">
                 <option value="DISTRIBUTOR_END">🏢 Battery Replaced at Distributor End (Distributor Counter / Stock)</option>
                 <option value="DEALER_END">🤝 Battery Replaced at Dealer End (Authorized Dealer Stock)</option>
@@ -4460,7 +4643,7 @@ function updateSyncStatusBadge(text, state) {
 function populateDropdowns() {
   // Model Selects
   var modelSelects = [
-    'intake-model', 'claim-rep-model-select', 'rep-model-select',
+    'intake-model', 'claim-rep-model-select', 'note-rep-model-select', 'rep-model-select',
     'filter-tickets-model', 'filter-claims-model',
     'dash-calc-model', 'claimstab-calc-model', 'modal-calc-model', 'modalcalc-model'
   ];
@@ -4553,19 +4736,22 @@ function getReplacementEndLabel(endVal) {
 function renderReplacementEndBadge(c) {
   if (!c) return '<span class="badge badge-gray">-</span>';
   var e = String(c.replacement_end || '').toUpperCase();
-  if (!e && (c.replacement_serial_no || c.replacement_received_date)) {
+  var s = String(c.status || '').toUpperCase();
+  var isOpenStage = (!s || s === 'CLAIM_CREATED' || s === 'READY_FOR_COMPANY' || s === 'SENT_TO_COMPANY');
+  if (!e && !isOpenStage && (c.replacement_serial_no || c.replacement_received_date)) {
     e = 'COMPANY_END';
   }
+  var tagNote = (e && isOpenStage) ? ' <small style="font-size:10px; color:#0369a1; font-weight:700;">(Internal Ref)</small>' : '';
   if (e === 'DISTRIBUTOR_END') {
-    return '<span class="badge badge-blue">🏢 Distributor End</span>';
+    return '<span class="badge badge-blue" title="Location reference: Distributor End">🏢 Distributor End</span>' + tagNote;
   }
   if (e === 'DEALER_END') {
-    return '<span class="badge badge-purple">🤝 Dealer End</span>';
+    return '<span class="badge badge-purple" title="Location reference: Dealer End">🤝 Dealer End</span>' + tagNote;
   }
   if (e === 'COMPANY_END') {
-    return '<span class="badge badge-green">🏭 Company End</span>';
+    return '<span class="badge badge-green" title="Location reference: Company / Factory Depot">🏭 Company End</span>' + tagNote;
   }
-  return '<span class="badge badge-gray">⏳ Pending</span>';
+  return '<span class="badge badge-gray">⏳ Not Tagged</span>';
 }
 
 function setSelectValueFuzzy(selectEl, query) {
@@ -5266,19 +5452,21 @@ function renderClaimsTable(params) {
 
   filtered.slice().reverse().forEach(function(c) {
     var nextAction = getClaimNextAction(c);
-    var repHtml = c.replacement_serial_no
-      ? renderReplacementEndBadge(c) +
-        '<div style="font-size:11px; margin-top:4px;"><strong>' + escapeHtml(c.replacement_model || c.battery_model) + '</strong></div>' +
-        '<div style="font-size:11px; font-family:monospace; color:#15803d; font-weight:700;">SN: ' + escapeHtml(c.replacement_serial_no) + '</div>' +
-        (c.replaced_by_party ? '<div style="font-size:10px; color:#64748b;">By: ' + escapeHtml(c.replaced_by_party) + '</div>' : '')
-      : renderReplacementEndBadge(c);
+    var cs = String(c.status || '').toUpperCase();
+    var isSettledOrClosed = (cs === 'REPLACEMENT_RECEIVED' || cs === 'STOCK_UPDATED' || cs === 'CLOSED' || cs === 'CLAIM_CLOSED');
+    var hasRepTag = Boolean(c.replacement_end || c.replacement_serial_no);
+    var repHtml = renderReplacementEndBadge(c) +
+      (c.replacement_model && (hasRepTag) ? '<div style="font-size:11px; margin-top:4px;"><strong>' + escapeHtml(c.replacement_model) + '</strong></div>' : '') +
+      (c.replacement_serial_no ? '<div style="font-size:11px; font-family:monospace; color:#15803d; font-weight:700;">SN: ' + escapeHtml(c.replacement_serial_no) + '</div>' : '') +
+      (c.replaced_by_party ? '<div style="font-size:10px; color:#64748b;">' + escapeHtml(c.replaced_by_party) + '</div>' : '') +
+      (!isSettledOrClosed ? '<div><button type="button" class="btn-xs-note" onclick="openClaimInternalNoteModal(\'' + c.claim_no + '\')" title="Tag or edit internal replacement note (keeps claim open)">🏷️ ' + (hasRepTag ? 'Edit Ref' : 'Tag Location') + '</button></div>' : '');
     var tr = document.createElement('tr');
     tr.innerHTML =
       '<td><strong style="color:var(--accent); cursor:pointer;" onclick="showTimeline(\'' + c.claim_no + '\')">' + c.claim_no + '</strong></td>' +
       '<td><small onclick="showTimeline(\'' + c.ticket_no + '\')" style="cursor:pointer; color:var(--text-muted);">' + c.ticket_no + '</small></td>' +
       '<td><strong>' + escapeHtml(c.customer_name || c.dealer_name) + '</strong><br><small style="color:#64748b;">' + escapeHtml(c.mobile || '') + '</small></td>' +
       '<td>' + escapeHtml(c.battery_model) + '</td>' +
-      '<td><span style="font-family:monospace; font-weight:bold;">' + escapeHtml(c.original_serial_no) + '</span></td>' +
+      '<td><span class="serial-badge">' + escapeHtml(c.original_serial_no) + '</span></td>' +
       '<td>' + repHtml + '</td>' +
       '<td>Sale: ' + formatDate(c.date_of_sale) + '<br><small>Exp: ' + formatDate(c.warranty_expiry_date) + '</small></td>' +
       '<td>' + renderWarrantyBadge(c.warranty_status) + '</td>' +
@@ -5304,15 +5492,15 @@ function openClaimModal(ticketNo) {
   document.getElementById('claim-view-serial').textContent = t.original_serial_no || '';
   BWMS._activeClaimTicket = t;
 
-  // Initialize replacement fields
+  // Initialize internal replacement reference fields (optional, never auto-closes claim)
   var repEndEl = document.getElementById('claim-rep-end');
   if (repEndEl) repEndEl.value = '';
   var repDateEl = document.getElementById('claim-rep-date');
-  if (repDateEl) repDateEl.value = new Date().toISOString().split('T')[0];
+  if (repDateEl) repDateEl.value = '';
   var repModelEl = document.getElementById('claim-rep-model');
-  if (repModelEl) repModelEl.value = t.battery_model || '';
+  if (repModelEl) repModelEl.value = '';
   var repModelSelEl = document.getElementById('claim-rep-model-select');
-  if (repModelSelEl && t.battery_model) setSelectValueFuzzy(repModelSelEl, t.battery_model);
+  if (repModelSelEl) repModelSelEl.value = '';
   toggleClaimImmediateRep();
 
   // Look up model specifications via fuzzy resolver
@@ -5367,25 +5555,28 @@ function toggleClaimImmediateRep() {
   var show = Boolean(endVal);
 
   if (box) box.style.display = show ? 'block' : 'none';
-  if (modelInp) modelInp.required = show;
-  if (serialInp) serialInp.required = show;
+  // Internal tracking only — model and serial stay optional and claim stays OPEN
+  if (modelInp) modelInp.required = false;
+  if (serialInp) serialInp.required = false;
 
   if (show && partyInp) {
     var t = BWMS._activeClaimTicket || {};
     var compName = (BWMS.config && BWMS.config.COMPANY_NAME) ? BWMS.config.COMPANY_NAME : 'Distributor Counter';
     if (endVal === 'DEALER_END') {
-      if (partyLbl) partyLbl.textContent = 'Dealer Name (Replaced At Dealer End)';
+      if (partyLbl) partyLbl.textContent = 'Dealer Name (Optional — At Dealer End)';
       if (!partyInp.value || partyInp.value === compName || partyInp.value === 'Company / Factory Depot') {
         partyInp.value = t.dealer_name || '';
       }
     } else if (endVal === 'DISTRIBUTOR_END') {
-      if (partyLbl) partyLbl.textContent = 'Distributor Name (Replaced At Distributor End)';
+      if (partyLbl) partyLbl.textContent = 'Distributor Name (Optional — At Distributor End)';
       if (!partyInp.value || partyInp.value === t.dealer_name || partyInp.value === 'Company / Factory Depot') {
         partyInp.value = compName;
       }
     } else {
-      if (partyLbl) partyLbl.textContent = 'Factory / Company Depot';
-      partyInp.value = 'Company / Factory Depot';
+      if (partyLbl) partyLbl.textContent = 'Factory / Company Depot (Optional)';
+      if (!partyInp.value || partyInp.value === compName || partyInp.value === t.dealer_name) {
+        partyInp.value = 'Company / Factory Depot';
+      }
     }
   }
 }
@@ -5436,15 +5627,9 @@ function handleClaimSubmit(e) {
   var repModel = document.getElementById('claim-rep-model') ? document.getElementById('claim-rep-model').value.trim() : '';
   var origSerial = document.getElementById('claim-view-serial') ? document.getElementById('claim-view-serial').textContent.trim() : '';
 
-  if (repEnd) {
-    if (!repModel || !repSerial) {
-      showToast('Please enter both Replacement Model Number and Serial Number.', 'warning');
-      return;
-    }
-    if (repSerial.toLowerCase() === origSerial.toLowerCase()) {
-      showToast('Replacement serial number cannot match original defective serial (' + origSerial + ').', 'error');
-      return;
-    }
+  if (repSerial && repSerial.toLowerCase() === origSerial.toLowerCase()) {
+    showToast('Replacement serial number cannot match original defective serial (' + origSerial + ').', 'error');
+    return;
   }
 
   var claimData = {
@@ -5454,7 +5639,7 @@ function handleClaimSubmit(e) {
     km_reading: document.getElementById('claim-km').value,
     remarks: document.getElementById('claim-remarks').value,
     replacement_end: repEnd,
-    replaced_by_party: document.getElementById('claim-rep-party') ? document.getElementById('claim-rep-party').value.trim() : '',
+    replaced_by_party: repEnd && document.getElementById('claim-rep-party') ? document.getElementById('claim-rep-party').value.trim() : '',
     replacement_model: repEnd ? repModel : '',
     replacement_serial_no: repEnd ? repSerial : '',
     replacement_received_date: repEnd && document.getElementById('claim-rep-date') ? document.getElementById('claim-rep-date').value : '',
@@ -5473,17 +5658,125 @@ function handleClaimSubmit(e) {
         if (tkt) tkt.status = res.data.status || 'CLAIM_CREATED';
         saveStateToLocalCache();
       }
-      showToast(res.message || 'Warranty claim created!', 'success');
+      showToast(res.message || 'Warranty claim created (Open)!', 'success');
       syncAllData(false);
-      if (repEnd) {
-        if (confirm('Claim ' + res.data.claim_no + ' created & ' + getReplacementEndLabel(repEnd) + ' replacement logged! Confirm ERP stock entry now?')) {
-          openStockModal(res.data.claim_no);
-        }
-      } else if (confirm('Claim ' + res.data.claim_no + ' generated! Print official Claim Form for battery company?')) {
+      if (confirm('Claim ' + res.data.claim_no + ' generated and kept open! Print official Claim Form now?')) {
         printClaimForm(res.data.claim_no);
       }
     } else {
       showToast((res && res.error) ? res.error : 'Failed to generate claim', 'error');
+    }
+  });
+}
+
+function openClaimInternalNoteModal(claimNo) {
+  var c = (BWMS.claims || []).find(function(item) { return item.claim_no === claimNo; });
+  if (!c) {
+    showToast('Claim not found: ' + claimNo, 'error');
+    return;
+  }
+  BWMS._activeInternalNoteClaim = c;
+  var form = document.getElementById('form-claim-internal-note');
+  if (form) form.reset();
+
+  document.getElementById('note-claim-no').value = c.claim_no;
+  document.getElementById('note-view-claim').textContent = c.claim_no;
+  document.getElementById('note-view-status').innerHTML = renderStatusBadge(c.status);
+  document.getElementById('note-view-orig-serial').textContent = c.original_serial_no || '';
+  document.getElementById('note-view-model').textContent = c.battery_model || '';
+
+  var endSel = document.getElementById('note-rep-end');
+  if (endSel) endSel.value = c.replacement_end || '';
+  var partyInp = document.getElementById('note-rep-party');
+  if (partyInp) partyInp.value = c.replaced_by_party || '';
+  var dateInp = document.getElementById('note-rep-date');
+  if (dateInp) dateInp.value = c.replacement_received_date || '';
+  var modelInp = document.getElementById('note-rep-model');
+  if (modelInp) modelInp.value = c.replacement_model || '';
+  var modelSel = document.getElementById('note-rep-model-select');
+  if (modelSel) {
+    modelSel.value = '';
+    if (c.replacement_model) setSelectValueFuzzy(modelSel, c.replacement_model);
+  }
+  var serInp = document.getElementById('note-rep-serial');
+  if (serInp) serInp.value = c.replacement_serial_no || '';
+  var refInp = document.getElementById('note-rep-ref');
+  if (refInp) refInp.value = c.stock_ref_no || '';
+  var remInp = document.getElementById('note-remarks');
+  if (remInp) remInp.value = c.remarks || '';
+
+  handleInternalNoteEndChange();
+  openModal('modal-claim-internal-note');
+}
+
+function handleInternalNoteEndChange() {
+  var endVal = document.getElementById('note-rep-end') ? document.getElementById('note-rep-end').value : '';
+  var lbl = document.getElementById('note-party-label');
+  var inp = document.getElementById('note-rep-party');
+  var c = BWMS._activeInternalNoteClaim || {};
+  var compName = (BWMS.config && BWMS.config.COMPANY_NAME) ? BWMS.config.COMPANY_NAME : 'Distributor Counter';
+
+  if (endVal === 'DEALER_END') {
+    if (lbl) lbl.textContent = 'Dealer Name (Optional — At Dealer End)';
+    if (inp && (!inp.value || inp.value === compName || inp.value === 'Company / Factory Depot')) {
+      inp.value = c.dealer_name || '';
+    }
+  } else if (endVal === 'DISTRIBUTOR_END') {
+    if (lbl) lbl.textContent = 'Distributor Name (Optional — At Distributor End)';
+    if (inp && (!inp.value || inp.value === c.dealer_name || inp.value === 'Company / Factory Depot')) {
+      inp.value = compName;
+    }
+  } else if (endVal === 'COMPANY_END') {
+    if (lbl) lbl.textContent = 'Factory / Company Depot (Optional)';
+    if (inp && (!inp.value || inp.value === compName || inp.value === c.dealer_name)) {
+      inp.value = 'Company / Factory Depot';
+    }
+  } else {
+    if (lbl) lbl.textContent = 'Party / Location Name (Optional)';
+  }
+}
+
+function handleInternalNoteModelSelect(val) {
+  if (!val) return;
+  var inp = document.getElementById('note-rep-model');
+  if (inp) inp.value = val;
+}
+
+function handleClaimInternalNoteSubmit(e) {
+  e.preventDefault();
+  var c = BWMS._activeInternalNoteClaim || {};
+  var origSerial = String(c.original_serial_no || '').trim();
+  var repSer = document.getElementById('note-rep-serial') ? document.getElementById('note-rep-serial').value.trim() : '';
+  if (repSer && origSerial && repSer.toLowerCase() === origSerial.toLowerCase()) {
+    showToast('Replacement serial cannot match original defective serial (' + origSerial + ').', 'error');
+    return;
+  }
+  var payload = {
+    claim_no: document.getElementById('note-claim-no').value,
+    replacement_end: document.getElementById('note-rep-end') ? document.getElementById('note-rep-end').value : '',
+    replaced_by_party: document.getElementById('note-rep-party') ? document.getElementById('note-rep-party').value.trim() : '',
+    replacement_model: document.getElementById('note-rep-model') ? document.getElementById('note-rep-model').value.trim() : '',
+    replacement_serial_no: repSer,
+    replacement_received_date: document.getElementById('note-rep-date') ? document.getElementById('note-rep-date').value : '',
+    stock_ref_no: document.getElementById('note-rep-ref') ? document.getElementById('note-rep-ref').value.trim() : '',
+    remarks: document.getElementById('note-remarks') ? document.getElementById('note-remarks').value.trim() : c.remarks || ''
+  };
+
+  closeModal('modal-claim-internal-note');
+
+  callServer('apiSaveClaimInternalNote', [payload], function(res) {
+    if (res && res.success) {
+      if (res.data && res.data.claim_no) {
+        var idx = (BWMS.claims || []).findIndex(function(item) { return item.claim_no === res.data.claim_no; });
+        if (idx !== -1) BWMS.claims[idx] = res.data;
+        saveStateToLocalCache();
+      }
+      renderClaimsTable();
+      renderDispatchTables();
+      showToast(res.message || 'Internal replacement note saved (claim remains open).', 'success');
+      syncAllData(false);
+    } else {
+      showToast((res && (res.error || res.message)) ? (res.error || res.message) : 'Failed to save internal note', 'error');
     }
   });
 }
@@ -5522,7 +5815,7 @@ function renderDispatchTables() {
     tbodyQueue.innerHTML = '';
     var filtered = pendingClaims.filter(function(c) {
       if (!search) return true;
-      var blob = [c.claim_no, c.customer_name, c.dealer_name, c.battery_model, c.original_serial_no].join(' ').toLowerCase();
+      var blob = [c.claim_no, c.customer_name, c.dealer_name, c.battery_model, c.original_serial_no, c.replacement_end, c.replaced_by_party].join(' ').toLowerCase();
       return blob.indexOf(search) !== -1;
     });
 
@@ -5531,13 +5824,16 @@ function renderDispatchTables() {
     } else {
       filtered.forEach(function(c) {
         var isChecked = BWMS.selectedDispatchClaims.has(c.claim_no);
+        var refBadge = (c.replacement_end || c.replacement_serial_no)
+          ? '<div style="margin-top:4px;">' + renderReplacementEndBadge(c) + '</div>'
+          : '';
         var tr = document.createElement('tr');
         tr.innerHTML =
           '<td><input type="checkbox" class="chk-dispatch-item" value="' + c.claim_no + '" ' + (isChecked ? 'checked' : '') + ' onchange="handleDispatchItemCheck(this)"></td>' +
-          '<td><strong style="color:var(--accent); cursor:pointer;" onclick="showTimeline(\'' + c.claim_no + '\')">' + c.claim_no + '</strong></td>' +
-          '<td><strong>' + (c.customer_name || c.dealer_name) + '</strong></td>' +
-          '<td>' + c.battery_model + '</td>' +
-          '<td><span style="font-family:monospace; font-weight:bold;">' + c.original_serial_no + '</span></td>' +
+          '<td><strong style="color:var(--accent); cursor:pointer;" onclick="showTimeline(\'' + c.claim_no + '\')">' + c.claim_no + '</strong>' + refBadge + '</td>' +
+          '<td><strong>' + escapeHtml(c.customer_name || c.dealer_name) + '</strong></td>' +
+          '<td>' + escapeHtml(c.battery_model) + '</td>' +
+          '<td><span class="serial-badge">' + escapeHtml(c.original_serial_no) + '</span></td>' +
           '<td>' + formatDate(c.created_at || c.claim_date) + '</td>' +
           '<td><button class="btn btn-secondary btn-sm" onclick="openUploadDocModal(\'' + c.claim_no + '\')">📎 Docs (' + (c.doc_count || 0) + ')</button></td>' +
           '<td><button class="btn btn-secondary btn-sm" onclick="printClaimForm(\'' + c.claim_no + '\')">🖨️ Claim Form</button></td>';
@@ -5947,11 +6243,8 @@ function handleReplacementSubmit(e) {
 
   callServer('apiRecordReplacementReceived', [data], function(res) {
     if (res && res.success) {
-      showToast(res.message || 'Replacement recorded! Stock update task generated.', 'success');
+      showToast(res.message || 'Replacement logged! Claim stays open for ERP Stock Task & Close.', 'success');
       syncAllData(false);
-      if (confirm(getReplacementEndLabel(repEnd) + ' replacement (' + repModel + ' / ' + newSerial + ') saved! Confirm Busy/Tally ERP inventory entry now?')) {
-        openStockModal(data.claim_no);
-      }
     } else {
       showToast((res && res.error) ? res.error : 'Failed to record replacement', 'error');
     }
@@ -8492,8 +8785,11 @@ function buildClaimFormHTML(claimOrTicketId) {
     '  <div style="margin-top:5px; font-size:10.5px;"><strong>Technical Diagnostic Conclusion:</strong> <span style="color:#334155;">' + escapeHtml(testRem) + '</span></div>' +
     '  <div style="margin-top:4px; font-size:10px; color:#64748b;">Tested By: <strong>' + escapeHtml(testedBy) + '</strong> &nbsp;|&nbsp; Date Tested: <strong>' + testDate + '</strong> &nbsp;|&nbsp; Test Ref: <strong>' + escapeHtml(testId) + '</strong></div>' +
     '</div>' +
-    (claim.replacement_serial_no
-      ? '<div class="section-title">4. Battery Replacement Settlement Details</div>' +
+    (function() {
+      var clmSt = String(claim.status || '').toUpperCase();
+      var isFormalSettled = (clmSt === 'REPLACEMENT_RECEIVED' || clmSt === 'STOCK_UPDATED' || clmSt === 'CLOSED' || clmSt === 'CLAIM_CLOSED');
+      if (!isFormalSettled || !claim.replacement_serial_no) return '';
+      return '<div class="section-title">4. Battery Replacement Settlement Details</div>' +
         '<div class="grid-2">' +
         '  <div class="grid-col">' +
         '    <div class="info-row"><span class="info-label">Replaced At:</span><span class="info-val"><strong>' + escapeHtml(getReplacementEndLabel(claim.replacement_end)) + '</strong></span></div>' +
@@ -8505,8 +8801,8 @@ function buildClaimFormHTML(claimOrTicketId) {
         '    <div class="info-row"><span class="info-label">Replacement Serial:</span><span class="info-val"><span style="font-family:monospace; font-size:13px; font-weight:bold; color:#15803d;">' + escapeHtml(claim.replacement_serial_no) + '</span></span></div>' +
         '    <div class="info-row"><span class="info-label">ERP / Invoice Ref:</span><span class="info-val">' + escapeHtml(claim.stock_ref_no || '-') + '</span></div>' +
         '  </div>' +
-        '</div>'
-      : '') +
+        '</div>';
+    })() +
     '<div class="section-title">Document Verification &amp; Enclosures</div>' +
     '<div style="display:flex; gap:20px; font-size:10.5px; padding:4px 6px;">' +
     '  <div>☑ Original Purchase Invoice Copy</div>' +
@@ -9158,8 +9454,10 @@ function renderTicketActions(t) {
   if (c) {
     var cs = (c.status || '').toUpperCase();
     if (cs === 'CLAIM_CREATED' || cs === 'READY_FOR_COMPANY') {
-      html += '<button class="btn btn-primary btn-sm" onclick="openReplacementModal(\'' + c.claim_no + '\', \'' + escapeHtml(c.battery_model || t.battery_model || '') + '\', \'' + escapeHtml(c.original_serial_no || t.original_serial_no || '') + '\')" title="Record Distributor End or Dealer End Replacement">🔄 Replace (Dist/Dealer)</button>';
+      html += '<button class="btn btn-secondary btn-sm" onclick="openClaimInternalNoteModal(\'' + c.claim_no + '\')" title="Record internal Distributor/Dealer End note (keeps claim OPEN)">🏷️ Internal Ref</button>';
+      html += '<button class="btn btn-primary btn-sm" onclick="openReplacementModal(\'' + c.claim_no + '\', \'' + escapeHtml(c.battery_model || t.battery_model || '') + '\', \'' + escapeHtml(c.original_serial_no || t.original_serial_no || '') + '\')" title="Log Final Replacement Settlement (creates ERP Stock Task)">📥 Settle Rep</button>';
     } else if (cs === 'SENT_TO_COMPANY') {
+      html += '<button class="btn btn-secondary btn-sm" onclick="openClaimInternalNoteModal(\'' + c.claim_no + '\')" title="Internal Replacement Note (only for us)">🏷️ Internal Ref</button>';
       html += '<button class="btn btn-success btn-sm" onclick="openReplacementModal(\'' + c.claim_no + '\', \'' + escapeHtml(c.battery_model || t.battery_model || '') + '\', \'' + escapeHtml(c.original_serial_no || t.original_serial_no || '') + '\', \'COMPANY_END\')">📥 Receive Rep</button>';
     } else if (cs === 'REPLACEMENT_RECEIVED' && c.stock_status !== 'UPDATED') {
       html += '<button class="btn btn-primary btn-sm" onclick="openStockModal(\'' + c.claim_no + '\')">✍️ Stock Task</button>';
@@ -9197,9 +9495,11 @@ function renderClaimActions(c) {
   html += '<button class="btn btn-secondary btn-sm" onclick="openUploadDocModal(\'' + c.claim_no + '\')">📎 Docs' + (docCount > 0 ? ' (' + docCount + ')' : '') + '</button>';
 
   if (s === 'CLAIM_CREATED' || s === 'READY_FOR_COMPANY') {
-    html += '<button class="btn btn-primary btn-sm" onclick="openReplacementModal(\'' + c.claim_no + '\', \'' + escapeHtml(c.battery_model || '') + '\', \'' + escapeHtml(c.original_serial_no || '') + '\')" title="Record Distributor End / Dealer End Replacement">🔄 Replace (Dist/Dealer)</button>';
+    html += '<button class="btn btn-secondary btn-sm" onclick="openClaimInternalNoteModal(\'' + c.claim_no + '\')" title="Tag or update Distributor/Dealer End note (Only For Us — keeps claim OPEN)">🏷️ Internal Ref</button>';
     html += '<button class="btn btn-warning btn-sm" onclick="navigateTo(\'pending-company\')">🚚 Dispatch to Co.</button>';
+    html += '<button class="btn btn-primary btn-sm" onclick="openReplacementModal(\'' + c.claim_no + '\', \'' + escapeHtml(c.battery_model || '') + '\', \'' + escapeHtml(c.original_serial_no || '') + '\')" title="Log Final Replacement Settlement (moves to ERP Stock Task)">📥 Settle Rep</button>';
   } else if (s === 'SENT_TO_COMPANY') {
+    html += '<button class="btn btn-secondary btn-sm" onclick="openClaimInternalNoteModal(\'' + c.claim_no + '\')" title="Internal Replacement Note (only for us)">🏷️ Internal Ref</button>';
     html += '<button class="btn btn-success btn-sm" onclick="openReplacementModal(\'' + c.claim_no + '\', \'' + escapeHtml(c.battery_model || '') + '\', \'' + escapeHtml(c.original_serial_no || '') + '\', \'COMPANY_END\')">📥 Receive Rep</button>';
   } else if (s === 'REPLACEMENT_RECEIVED' && c.stock_status !== 'UPDATED') {
     html += '<button class="btn btn-primary btn-sm" onclick="openStockModal(\'' + c.claim_no + '\')">✍️ Stock Task</button>';
@@ -10728,14 +11028,13 @@ async function executeFirebaseAction(funcName, args) {
       var immEnd = fbStr(d.replacement_end || '', 30).toUpperCase();
       var validImmEnd = (immEnd === 'DISTRIBUTOR_END' || immEnd === 'DEALER_END' || immEnd === 'COMPANY_END') ? immEnd : '';
       var immSerial = validImmEnd ? fbStr(d.replacement_serial_no, 80) : '';
-      var hasImmediateRep = Boolean(validImmEnd && immSerial);
-      if (hasImmediateRep && origTkt.original_serial_no && immSerial.toLowerCase() === String(origTkt.original_serial_no).trim().toLowerCase()) {
+      if (immSerial && origTkt.original_serial_no && immSerial.toLowerCase() === String(origTkt.original_serial_no).trim().toLowerCase()) {
         throw new Error('Replacement serial number cannot match original serial (' + origTkt.original_serial_no + ').');
       }
-      var immModel = hasImmediateRep ? (fbStr(d.replacement_model || origTkt.battery_model, 150) || origTkt.battery_model) : '';
-      var immParty = hasImmediateRep ? fbStr(d.replaced_by_party || (validImmEnd === 'DEALER_END' ? origTkt.dealer_name : ((validImmEnd === 'DISTRIBUTOR_END') ? ((cfgData && cfgData.COMPANY_NAME) || 'Distributor Counter') : 'Company / Factory Depot')), 150) : '';
-      var immDate = hasImmediateRep ? fbStr(d.replacement_received_date || todayIso, 30) : '';
-      var immRef = hasImmediateRep ? fbStr(d.company_invoice_ref || d.stock_ref_no || '', 100) : '';
+      var immModel = validImmEnd ? fbStr(d.replacement_model || '', 150) : '';
+      var immParty = validImmEnd ? fbStr(d.replaced_by_party || (validImmEnd === 'DEALER_END' ? origTkt.dealer_name : ((validImmEnd === 'DISTRIBUTOR_END') ? ((cfgData && cfgData.COMPANY_NAME) || 'Distributor Counter') : 'Company / Factory Depot')), 150) : '';
+      var immDate = (validImmEnd && (d.replacement_received_date || immSerial)) ? fbStr(d.replacement_received_date || todayIso, 30) : '';
+      var immRef = validImmEnd ? fbStr(d.company_invoice_ref || d.stock_ref_no || '', 100) : '';
 
       var claimDoc = {
         claim_no: cNo,
@@ -10753,13 +11052,13 @@ async function executeFirebaseAction(funcName, args) {
         warranty_expiry_date: fbStr(expIso, 30),
         warranty_status: fbStr(wStatus, 40),
         claim_date: todayIso,
-        status: hasImmediateRep ? 'REPLACEMENT_RECEIVED' : 'CLAIM_CREATED',
+        status: 'CLAIM_CREATED',
         replacement_end: validImmEnd,
         replaced_by_party: immParty,
         replacement_model: immModel,
         replacement_serial_no: immSerial,
         replacement_received_date: immDate,
-        stock_status: hasImmediateRep ? 'UPDATE_REQUIRED' : 'NOT_APPLICABLE',
+        stock_status: 'NOT_APPLICABLE',
         stock_ref_no: immRef,
         doc_count: 0,
         remarks: fbStr(extraNotes.join(' | '), 1000),
@@ -10768,49 +11067,69 @@ async function executeFirebaseAction(funcName, args) {
       };
 
       var nextCfg = fbCleanConfig(Object.assign({}, cfgData, { CLAIM_PREFIX: seqRes.prefix, CLAIM_SEQ: seqRes.nextSeq, updated_at: nowIso }), nowIso);
-      var updatedTkt = Object.assign({}, origTkt, { status: claimDoc.status, date_of_sale: dos || origTkt.date_of_sale || '', updated_at: nowIso });
+      var updatedTkt = Object.assign({}, origTkt, { status: 'CLAIM_CREATED', date_of_sale: dos || origTkt.date_of_sale || '', updated_at: nowIso });
       tx.set(cfgRefClm, nextCfg);
       tx.set(FB.doc(db, 'claims', cNo), fbPickFields(claimDoc, FB_ALLOWED_FIELDS.claims));
       tx.set(tktRefClm, fbPickFields(updatedTkt, FB_ALLOWED_FIELDS.tickets));
 
-      if (hasImmediateRep) {
-        var immRcpId = 'RCP-' + new Date().getFullYear() + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-        tx.set(FB.doc(db, 'replacement_receipts', immRcpId), {
-          receipt_id: immRcpId,
-          claim_no: cNo,
-          replacement_model: immModel,
-          replacement_serial_no: immSerial,
-          received_date: immDate,
-          received_by: userName,
-          replacement_end: validImmEnd,
-          replaced_by_party: immParty,
-          remarks: fbStr(d.remarks || 'Immediate counter replacement recorded at claim creation', 1000)
-        });
-        var immStkId = 'STK-' + new Date().getFullYear() + '-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-        tx.set(FB.doc(db, 'stock_update_log', immStkId), {
-          stock_task_id: immStkId,
-          claim_no: cNo,
-          replacement_model: immModel,
-          replacement_serial_no: immSerial,
-          received_date: immDate,
-          replacement_end: validImmEnd,
-          stock_status: 'UPDATE_REQUIRED',
-          accounting_ref_no: immRef,
-          updated_at: '',
-          updated_by: '',
-          remarks: fbStr(getReplacementEndLabel(validImmEnd) + ' replacement (' + immModel + ') pending ERP ledger entry', 1000)
-        });
-      }
-
-      var audDetails = hasImmediateRep
-        ? ('Warranty claim created with ' + getReplacementEndLabel(validImmEnd) + ' replacement (' + immModel + ' / ' + immSerial + ')')
+      var audDetails = validImmEnd
+        ? ('Warranty claim created (Open) with internal ref: ' + getReplacementEndLabel(validImmEnd) + (immSerial ? ' [' + immSerial + ']' : ''))
         : ('Warranty claim created for ' + origTkt.original_serial_no);
       var audClm = fbBuildAuditDoc('CLAIM_CREATE', 'CLAIM', cNo, origTkt.status, claimDoc.status, audDetails);
       tx.set(FB.doc(db, 'audit_log', audClm.audit_id), audClm);
       return claimDoc;
     });
 
-    return { success: true, data: createdClaim, message: 'Warranty Claim ' + createdClaim.claim_no + ' created.' };
+    return {
+      success: true,
+      data: createdClaim,
+      message: 'Warranty Claim ' + createdClaim.claim_no + ' created (Open' + (createdClaim.replacement_end ? ' — Internal ref: ' + getReplacementEndLabel(createdClaim.replacement_end) : '') + ').'
+    };
+  }
+
+  if (funcName === 'apiSaveClaimInternalNote') {
+    var noteClmNo = fbStr(d.claim_no, 60);
+    if (!noteClmNo) throw new Error('Claim number is required.');
+    var noteClaimRef = FB.doc(db, 'claims', noteClmNo);
+
+    var savedNoteClaim = await FB.runTransaction(db, async function(tx) {
+      var clmSnap = await tx.get(noteClaimRef);
+      if (!clmSnap.exists()) throw new Error('Claim not found: ' + noteClmNo);
+      var clm = clmSnap.data();
+
+      var rawEnd = fbStr(d.replacement_end || '', 30).toUpperCase();
+      var nEnd = (rawEnd === 'DISTRIBUTOR_END' || rawEnd === 'DEALER_END' || rawEnd === 'COMPANY_END') ? rawEnd : '';
+      var nSerial = nEnd ? fbStr(d.replacement_serial_no, 80) : '';
+      if (nSerial && clm.original_serial_no && nSerial.toLowerCase() === String(clm.original_serial_no).trim().toLowerCase()) {
+        throw new Error('Replacement serial cannot match original serial (' + clm.original_serial_no + ').');
+      }
+      var nModel = nEnd ? fbStr(d.replacement_model, 150) : '';
+      var nParty = nEnd ? fbStr(d.replaced_by_party || (nEnd === 'DEALER_END' ? clm.dealer_name : ((nEnd === 'DISTRIBUTOR_END') ? ((BWMS.config && BWMS.config.COMPANY_NAME) || 'Distributor Counter') : 'Company / Factory Depot')), 150) : '';
+      var nDate = (nEnd && d.replacement_received_date) ? fbStr(d.replacement_received_date, 30) : '';
+      var nRef = nEnd ? fbStr(d.stock_ref_no, 100) : (clm.stock_ref_no || '');
+      var nRemarks = (d.remarks !== undefined) ? fbStr(d.remarks, 1000) : (clm.remarks || '');
+
+      var updClm = Object.assign({}, clm, {
+        replacement_end: nEnd,
+        replaced_by_party: nParty,
+        replacement_model: nModel,
+        replacement_serial_no: nSerial,
+        replacement_received_date: nDate,
+        stock_ref_no: nRef,
+        remarks: nRemarks,
+        updated_at: nowIso
+      });
+      tx.set(noteClaimRef, fbPickFields(updClm, FB_ALLOWED_FIELDS.claims));
+      var audNote = fbBuildAuditDoc('INTERNAL_REP_NOTE', 'CLAIM', noteClmNo, clm.status, clm.status, nEnd ? ('Internal ref updated: ' + getReplacementEndLabel(nEnd) + (nSerial ? ' / ' + nSerial : '')) : 'Internal replacement note cleared');
+      tx.set(FB.doc(db, 'audit_log', audNote.audit_id), audNote);
+      return updClm;
+    });
+
+    return {
+      success: true,
+      data: savedNoteClaim,
+      message: 'Internal replacement note saved (' + noteClmNo + ' stays ' + savedNoteClaim.status + ').'
+    };
   }
 
   if (funcName === 'apiCreateReturnChallan') {
@@ -11828,13 +12147,14 @@ function executeLocalFallback(funcName, args) {
       var wStatus = (wCalc.status === 'FULL_GUARANTEE') ? 'IN_WARRANTY' : (wCalc.status === 'PRO_RATA' ? 'PRO_RATA' : 'OUT_OF_WARRANTY');
       var expIso = wCalc.warrantyExpiry ? (wCalc.warrantyExpiry instanceof Date ? wCalc.warrantyExpiry.toISOString().split('T')[0] : String(wCalc.warrantyExpiry)) : '';
       var immEndL = d.replacement_end ? String(d.replacement_end).trim().toUpperCase() : '';
-      var hasImmL = Boolean((immEndL === 'DISTRIBUTOR_END' || immEndL === 'DEALER_END' || immEndL === 'COMPANY_END') && d.replacement_serial_no);
-      if (hasImmL && String(d.replacement_serial_no).trim().toLowerCase() === String(origTicket.original_serial_no || '').trim().toLowerCase()) {
+      var validEndL = (immEndL === 'DISTRIBUTOR_END' || immEndL === 'DEALER_END' || immEndL === 'COMPANY_END') ? immEndL : '';
+      var immSerL = validEndL && d.replacement_serial_no ? String(d.replacement_serial_no).trim() : '';
+      if (immSerL && immSerL.toLowerCase() === String(origTicket.original_serial_no || '').trim().toLowerCase()) {
         return { success: false, error: 'Replacement serial cannot match original serial', message: 'Duplicate serial rejected' };
       }
-      var immModelL = hasImmL ? (d.replacement_model || origTicket.battery_model || '') : '';
-      var immPartyL = hasImmL ? (d.replaced_by_party || (immEndL === 'DEALER_END' ? origTicket.dealer_name : ((BWMS.config && BWMS.config.COMPANY_NAME) || 'Distributor Counter'))) : '';
-      var immDateL = hasImmL ? (d.replacement_received_date || todayIso) : '';
+      var immModelL = validEndL ? String(d.replacement_model || '').trim() : '';
+      var immPartyL = validEndL ? (d.replaced_by_party || (validEndL === 'DEALER_END' ? origTicket.dealer_name : ((validEndL === 'DISTRIBUTOR_END') ? ((BWMS.config && BWMS.config.COMPANY_NAME) || 'Distributor Counter') : 'Company / Factory Depot'))) : '';
+      var immDateL = (validEndL && (d.replacement_received_date || immSerL)) ? (d.replacement_received_date || todayIso) : '';
       var claimRec = {
         claim_no: cNo,
         ticket_no: origTicket.ticket_no,
@@ -11851,39 +12171,45 @@ function executeLocalFallback(funcName, args) {
         warranty_expiry_date: expIso,
         warranty_status: wStatus,
         claim_date: todayIso,
-        status: hasImmL ? 'REPLACEMENT_RECEIVED' : 'CLAIM_CREATED',
-        replacement_end: hasImmL ? immEndL : '',
+        status: 'CLAIM_CREATED',
+        replacement_end: validEndL,
         replaced_by_party: immPartyL,
         replacement_model: immModelL,
-        replacement_serial_no: hasImmL ? String(d.replacement_serial_no).trim() : '',
+        replacement_serial_no: immSerL,
         replacement_received_date: immDateL,
-        stock_status: hasImmL ? 'UPDATE_REQUIRED' : 'NOT_APPLICABLE',
-        stock_ref_no: hasImmL ? (d.company_invoice_ref || '') : '',
+        stock_status: 'NOT_APPLICABLE',
+        stock_ref_no: validEndL ? (d.company_invoice_ref || d.stock_ref_no || '') : '',
         remarks: d.remarks || origTicket.remarks || '',
         created_at: nowIso,
         updated_at: nowIso
       };
       BWMS.claims.push(claimRec);
-      origTicket.status = claimRec.status;
-      if (hasImmL) {
-        BWMS.stockUpdates = BWMS.stockUpdates || [];
-        BWMS.stockUpdates.push({
-          stock_task_id: 'STK-' + new Date().getFullYear() + '-' + Math.floor(Math.random() * 900000 + 100000),
-          claim_no: cNo,
-          replacement_model: immModelL,
-          replacement_serial_no: claimRec.replacement_serial_no,
-          received_date: immDateL,
-          replacement_end: immEndL,
-          stock_status: 'UPDATE_REQUIRED',
-          accounting_ref_no: d.company_invoice_ref || '',
-          updated_at: '',
-          updated_by: '',
-          remarks: getReplacementEndLabel(immEndL) + ' replacement (' + immModelL + ') pending ERP entry'
-        });
-      }
-      appendLocalAudit('CLAIM_CREATE', 'CLAIM', cNo, 'Warranty claim created for ' + origTicket.original_serial_no);
+      origTicket.status = 'CLAIM_CREATED';
+      appendLocalAudit('CLAIM_CREATE', 'CLAIM', cNo, 'Warranty claim created (Open) for ' + origTicket.original_serial_no + (validEndL ? ' [Internal ref: ' + validEndL + ']' : ''));
       saveStateToLocalCache();
-      return { success: true, isLocalFallback: true, data: claimRec, message: 'Warranty Claim ' + cNo + ' created.' };
+      return { success: true, isLocalFallback: true, data: claimRec, message: 'Warranty Claim ' + cNo + ' created (Open).' };
+    }
+
+    if (funcName === 'apiSaveClaimInternalNote') {
+      var noteClmL = (BWMS.claims || []).find(function(c) { return c.claim_no === d.claim_no; });
+      if (!noteClmL) return { success: false, error: 'Claim not found: ' + d.claim_no, message: 'Claim not found' };
+      var nEndRawL = String(d.replacement_end || '').trim().toUpperCase();
+      var nEndL = (nEndRawL === 'DISTRIBUTOR_END' || nEndRawL === 'DEALER_END' || nEndRawL === 'COMPANY_END') ? nEndRawL : '';
+      var nSerL = nEndL ? String(d.replacement_serial_no || '').trim() : '';
+      if (nSerL && noteClmL.original_serial_no && nSerL.toLowerCase() === String(noteClmL.original_serial_no).trim().toLowerCase()) {
+        return { success: false, error: 'Replacement serial cannot match original serial', message: 'Duplicate serial rejected' };
+      }
+      noteClmL.replacement_end = nEndL;
+      noteClmL.replaced_by_party = nEndL ? (d.replaced_by_party || (nEndL === 'DEALER_END' ? noteClmL.dealer_name : ((nEndL === 'DISTRIBUTOR_END') ? ((BWMS.config && BWMS.config.COMPANY_NAME) || 'Distributor Counter') : 'Company / Factory Depot'))) : '';
+      noteClmL.replacement_model = nEndL ? String(d.replacement_model || '').trim() : '';
+      noteClmL.replacement_serial_no = nSerL;
+      noteClmL.replacement_received_date = (nEndL && d.replacement_received_date) ? String(d.replacement_received_date).trim() : '';
+      if (d.stock_ref_no !== undefined) noteClmL.stock_ref_no = String(d.stock_ref_no || '').trim();
+      if (d.remarks !== undefined) noteClmL.remarks = String(d.remarks || '');
+      noteClmL.updated_at = nowIso;
+      appendLocalAudit('INTERNAL_REP_NOTE', 'CLAIM', noteClmL.claim_no, 'Updated internal ref (' + (nEndL || 'Cleared') + ') without closing claim');
+      saveStateToLocalCache();
+      return { success: true, isLocalFallback: true, data: noteClmL, message: 'Internal note saved (' + noteClmL.claim_no + ' stays ' + noteClmL.status + ').' };
     }
 
     if (funcName === 'apiCreateReturnChallan') {

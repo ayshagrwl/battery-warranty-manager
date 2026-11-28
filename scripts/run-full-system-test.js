@@ -1073,11 +1073,40 @@ async function runTests() {
     replacement_serial_no: 'DIST-REP-9901'
   }]);
   assert(distClaim.success &&
-         distClaim.data.status === 'REPLACEMENT_RECEIVED' &&
+         distClaim.data.status === 'CLAIM_CREATED' &&
          distClaim.data.replacement_end === 'DISTRIBUTOR_END' &&
          distClaim.data.replacement_model === 'AAM-FL-0BH40B20R (Flo 35Ah)' &&
          distClaim.data.replacement_serial_no === 'DIST-REP-9901',
-         'Replacement (Distributor End): Records immediate Distributor End replacement with custom model & serial');
+         'Internal Location Note (Distributor End): Records Distributor End note + custom model & serial while keeping claim OPEN (CLAIM_CREATED)');
+
+  // Verify open claim manufacturer printout hides internal-only replacement note
+  const openClaimPrintOut = vmContext.buildClaimFormHTML(distClaim.data.claim_no);
+  assert(!openClaimPrintOut.includes('4. Battery Replacement Settlement Details'),
+         'Print Claim Form: Keeps internal Replacement Status / Location note hidden from official factory claim form while claim is OPEN');
+
+  // Verify saving/updating internal note keeps claim OPEN
+  const updatedNoteRes = vmContext.executeLocalFallback('apiSaveClaimInternalNote', [{
+    claim_no: distClaim.data.claim_no,
+    replacement_end: 'DISTRIBUTOR_END',
+    replaced_by_party: 'Narayan Das Agrawal And Sons',
+    replacement_model: 'AAM-FL-0BH40B20R (Flo 35Ah)',
+    replacement_serial_no: 'DIST-REP-9901',
+    remarks: 'Internal note checked'
+  }]);
+  assert(updatedNoteRes.success && updatedNoteRes.data.status === 'CLAIM_CREATED',
+         'Internal Note Editor: Updates Replacement Status / Location note cleanly without closing or advancing claim');
+
+  // Verify formal settlement logs final replacement and enables Section 4 printout
+  const settledDistRep = vmContext.executeLocalFallback('apiRecordReplacementReceived', [{
+    claim_no: distClaim.data.claim_no,
+    replacement_end: 'DISTRIBUTOR_END',
+    replaced_by_party: 'Narayan Das Agrawal And Sons',
+    replacement_model: 'AAM-FL-0BH40B20R (Flo 35Ah)',
+    replacement_serial_no: 'DIST-REP-9901',
+    received_date: '2026-11-26'
+  }]);
+  assert(settledDistRep.success && settledDistRep.data.status === 'REPLACEMENT_RECEIVED',
+         'Final Settlement: Moves claim to REPLACEMENT_RECEIVED only when explicitly logged');
 
   const dlrTkt = vmContext.executeLocalFallback('apiCreateTicket', [{
     source_type: 'DEALER',
@@ -1094,8 +1123,12 @@ async function runTests() {
   }]);
   const dlrClaim = vmContext.executeLocalFallback('apiCreateClaim', [{
     ticket_no: dlrTkt.data.ticket_no,
-    date_of_sale: '2026-07-01'
+    date_of_sale: '2026-07-01',
+    replacement_end: 'DEALER_END'
   }]);
+  assert(dlrClaim.success && dlrClaim.data.status === 'CLAIM_CREATED' && dlrClaim.data.replacement_end === 'DEALER_END',
+         'Internal Location Note (Dealer End): Allows tagging DEALER_END without serial while keeping claim OPEN');
+
   const dlrRep = vmContext.executeLocalFallback('apiRecordReplacementReceived', [{
     claim_no: dlrClaim.data.claim_no,
     replacement_end: 'DEALER_END',
@@ -1113,7 +1146,7 @@ async function runTests() {
 
   const claimPrintOut = vmContext.buildClaimFormHTML(distClaim.data.claim_no);
   assert(claimPrintOut.includes('Distributor End') && claimPrintOut.includes('DIST-REP-9901') && claimPrintOut.includes('AAM-FL-0BH40B20R (Flo 35Ah)'),
-         'Print Claim Form: Renders Replaced At (Distributor End), Replacement Model, and Replacement Serial');
+         'Print Claim Form: Renders Replaced At (Distributor End), Replacement Model, and Replacement Serial once settled');
 
   const resetRes = vmContext.executeLocalFallback('apiFreshResetTransactional', []);
   assert(resetRes.success && vmContext.BWMS.tickets.length === 0 && vmContext.BWMS.claims.length === 0 && vmContext.BWMS.models.length > 0,

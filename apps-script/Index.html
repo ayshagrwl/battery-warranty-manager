@@ -586,7 +586,7 @@
                     <th>Customer / Dealer</th>
                     <th>Original Model</th>
                     <th>Original Serial</th>
-                    <th>Replaced At &amp; New Model / Serial</th>
+                    <th>Replacement Location (Only For Us)</th>
                     <th>Date of Sale &amp; Expiry</th>
                     <th>Warranty</th>
                     <th>Status</th>
@@ -1203,6 +1203,7 @@
                 <option value="TEST_PASS">TEST_PASS</option>
                 <option value="TEST_REJECT">TEST_REJECT</option>
                 <option value="CLAIM_CREATE">CLAIM_CREATE</option>
+                <option value="INTERNAL_REP_NOTE">INTERNAL_REP_NOTE</option>
                 <option value="DISPATCH_COMPANY">DISPATCH_COMPANY</option>
                 <option value="REPLACEMENT_RECEIVE">REPLACEMENT_RECEIVE</option>
                 <option value="STOCK_UPDATE">STOCK_UPDATE</option>
@@ -1609,14 +1610,14 @@
           <input type="hidden" id="claim-ticket-no">
           <input type="hidden" id="claim-model-code">
 
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:16px;">
+          <div class="modal-meta-strip">
             <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-              <div><strong>Ticket:</strong> <span id="claim-view-ticket"></span> | <strong>Party:</strong> <span id="claim-view-party"></span></div>
-              <div><strong>Original Serial:</strong> <span id="claim-view-serial" style="font-family:monospace; font-weight:bold;"></span></div>
+              <div><strong>Ticket:</strong> <span id="claim-view-ticket"></span> &bull; <strong>Party:</strong> <span id="claim-view-party"></span></div>
+              <div><strong>Original Serial:</strong> <span id="claim-view-serial" class="serial-badge"></span></div>
             </div>
-            <div style="margin-top:6px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
               <div><strong>Model:</strong> <span id="claim-view-model"></span></div>
-              <div id="claim-model-specs" style="display:flex; gap:6px;"></div>
+              <div id="claim-model-specs" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
             </div>
           </div>
 
@@ -1632,7 +1633,7 @@
             </div>
             <div class="form-group" style="grid-column: span 2;">
               <label class="form-label">Warranty Eligibility Breakdown</label>
-              <div id="claim-calc-box" style="padding:12px; background:#f1f5f9; border-radius:8px; font-weight:500; font-size:13px; border:1px solid #e2e8f0;">
+              <div id="claim-calc-box" style="padding:12px; background:#f8fafc; border-radius:8px; font-weight:500; font-size:13px; border:1px solid #e2e8f0;">
                 Enter date of sale to calculate
               </div>
             </div>
@@ -1644,41 +1645,49 @@
               <label class="form-label">Vehicle Kilometers / Reading</label>
               <input type="text" id="claim-km" class="form-control" placeholder="e.g. 42,500 km">
             </div>
-            <div class="form-group" style="grid-column: span 2; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:12px;">
-              <label class="form-label" style="margin-bottom:6px;">Replacement Status / Location (Optional — Record Distributor or Dealer End Replacement)</label>
+            <div class="form-group internal-note-panel">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                <label class="form-label" style="margin:0;">Replacement Status / Location (Optional — Only For Us)</label>
+                <span class="badge badge-blue">🔒 Internal Tracking Only &bull; Keeps Claim Open</span>
+              </div>
               <select id="claim-rep-end" class="form-select" onchange="toggleClaimImmediateRep()">
-                <option value="">Not Yet Replaced — Stage for Dispatch / Replace Later</option>
-                <option value="DISTRIBUTOR_END">🏢 Battery Replaced at Distributor End (Counter / Stock Issue)</option>
-                <option value="DEALER_END">🤝 Battery Replaced at Dealer End (Dealer Stock Replacement)</option>
-                <option value="COMPANY_END">🏭 Replaced by Company / Factory Depot</option>
+                <option value="">-- No Replacement Location Note Yet (Standard Open Claim) --</option>
+                <option value="DISTRIBUTOR_END">🏢 Battery Replaced at Distributor End (Our Counter Ref)</option>
+                <option value="DEALER_END">🤝 Battery Replaced at Dealer End (Dealer Stock Ref)</option>
+                <option value="COMPANY_END">🏭 Replacement via Company / Factory Depot</option>
               </select>
+              <div class="internal-note-banner">
+                <span>ℹ️</span>
+                <span><strong>For later internal reference only:</strong> Choosing Distributor / Dealer / Company end records your location note so you can track it later. It will <strong>NOT close the claim</strong> or remove it from Active Claims / Company Dispatch.</span>
+              </div>
 
-              <div id="claim-immediate-rep-box" style="display:none; margin-top:12px; padding-top:12px; border-top:1px dashed #cbd5e1;">
+              <div id="claim-immediate-rep-box" style="display:none; margin-top:12px; padding-top:12px; border-top:1px dashed #bae6fd;">
+                <div style="font-size:11px; color:#475569; margin-bottom:8px; font-weight:600;">Optional Swap Details (Leave blank if you only want to tag the location above)</div>
                 <div class="form-grid form-grid-2" style="gap:10px;">
                   <div class="form-group">
-                    <label class="form-label" id="claim-rep-party-label">Replaced By (Distributor / Dealer Name)</label>
-                    <input type="text" id="claim-rep-party" class="form-control" list="rep-dealers-datalist" placeholder="Distributor or Dealer Name">
+                    <label class="form-label" id="claim-rep-party-label">Party Name (Distributor / Dealer)</label>
+                    <input type="text" id="claim-rep-party" class="form-control" list="rep-dealers-datalist" placeholder="Distributor or Dealer Name (Optional)">
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Replacement Date *</label>
+                    <label class="form-label">Swap / Note Date (Optional)</label>
                     <input type="date" id="claim-rep-date" class="form-control">
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Select Replacement Model (Catalog)</label>
+                    <label class="form-label">Replacement Model (Catalog — Optional)</label>
                     <select id="claim-rep-model-select" class="form-select" onchange="handleClaimRepModelSelect(this.value)">
                       <option value="">-- Select Battery Model --</option>
                     </select>
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Replacement Model Number * (Editable)</label>
+                    <label class="form-label">Replacement Model Number (Editable — Optional)</label>
                     <input type="text" id="claim-rep-model" class="form-control" placeholder="e.g. AAM-PR-00042B20R">
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Replacement Serial Number * (Text)</label>
+                    <label class="form-label">Replacement Serial Number (Optional)</label>
                     <input type="text" id="claim-rep-serial" class="form-control" placeholder="e.g. REP-0098412" style="font-family:monospace; font-weight:bold;">
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Challan / Credit Note / Ref #</label>
+                    <label class="form-label">Internal Challan / Note Ref # (Optional)</label>
                     <input type="text" id="claim-rep-ref" class="form-control" placeholder="e.g. DIST-REP-001">
                   </div>
                 </div>
@@ -1693,7 +1702,80 @@
 
           <div class="modal-footer" style="padding:16px 0 0 0; margin-top:16px;">
             <button type="button" class="btn btn-secondary" onclick="closeModal('modal-claim')">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-claim">Create Claim</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-claim">Create Open Claim</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3B. INTERNAL REPLACEMENT LOCATION / NOTE MODAL (ONLY FOR US — KEEPS CLAIM OPEN) -->
+  <div class="modal" id="modal-claim-internal-note">
+    <div class="modal-backdrop" onclick="closeModal('modal-claim-internal-note')"></div>
+    <div class="modal-content" style="max-width:620px;">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title">Internal Replacement Note (Only For Us)</h2>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Saved for internal reference &amp; later use &mdash; does NOT close or advance the claim</div>
+        </div>
+        <button class="modal-close" onclick="closeModal('modal-claim-internal-note')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="form-claim-internal-note" onsubmit="handleClaimInternalNoteSubmit(event)">
+          <input type="hidden" id="note-claim-no">
+          <div class="modal-meta-strip">
+            <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+              <div><strong>Claim:</strong> <span id="note-view-claim" style="color:var(--accent); font-weight:700;"></span> &bull; <strong>Status:</strong> <span id="note-view-status"></span></div>
+              <div><strong>Original Serial:</strong> <span id="note-view-orig-serial" class="serial-badge"></span></div>
+            </div>
+            <div style="margin-top:6px;"><strong>Original Model:</strong> <span id="note-view-model"></span></div>
+          </div>
+
+          <div class="form-grid form-grid-2">
+            <div class="form-group" style="grid-column: span 2;">
+              <label class="form-label">Replacement Status / Location (Internal Tracking Tag)</label>
+              <select id="note-rep-end" class="form-select" onchange="handleInternalNoteEndChange()">
+                <option value="">-- Clear Tag / Not Recorded Yet --</option>
+                <option value="DISTRIBUTOR_END">🏢 Battery Replaced at Distributor End (Our Counter Ref)</option>
+                <option value="DEALER_END">🤝 Battery Replaced at Dealer End (Dealer Stock Ref)</option>
+                <option value="COMPANY_END">🏭 Replacement via Company / Factory Depot</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label" id="note-party-label">Party / Location Name (Optional)</label>
+              <input type="text" id="note-rep-party" class="form-control" list="rep-dealers-datalist" placeholder="Distributor or Dealer Name">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Swap / Note Date (Optional)</label>
+              <input type="date" id="note-rep-date" class="form-control">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Replacement Model (Catalog &mdash; Optional)</label>
+              <select id="note-rep-model-select" class="form-select" onchange="handleInternalNoteModelSelect(this.value)">
+                <option value="">-- Select Battery Model --</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Replacement Model Number (Optional)</label>
+              <input type="text" id="note-rep-model" class="form-control" placeholder="e.g. AAM-PR-00042B20R">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Replacement Serial Number (Optional)</label>
+              <input type="text" id="note-rep-serial" class="form-control" placeholder="e.g. REP-0098412" style="font-family:monospace; font-weight:bold;">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Reference Slip / Note # (Optional)</label>
+              <input type="text" id="note-rep-ref" class="form-control" placeholder="e.g. DIST-SWAP-14">
+            </div>
+            <div class="form-group" style="grid-column: span 2;">
+              <label class="form-label">Internal Remarks (For Later Use)</label>
+              <textarea id="note-remarks" class="form-control" rows="2" placeholder="Optional internal note for staff when company replacement arrives..."></textarea>
+            </div>
+          </div>
+
+          <div class="modal-footer" style="padding:16px 0 0 0; margin-top:16px;">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-claim-internal-note')">Cancel</button>
+            <button type="submit" class="btn btn-primary">💾 Save Internal Note (Keep Claim Open)</button>
           </div>
         </form>
       </div>
@@ -1795,26 +1877,29 @@
     </div>
   </div>
 
-  <!-- 6. RECORD REPLACEMENT RECEIVED MODAL -->
+  <!-- 6. RECORD FINAL REPLACEMENT SETTLEMENT MODAL -->
   <div class="modal" id="modal-replacement">
     <div class="modal-backdrop" onclick="closeModal('modal-replacement')"></div>
     <div class="modal-content" style="max-width:640px;">
       <div class="modal-header">
-        <h2 class="modal-title">Record Battery Replacement (Distributor / Dealer / Company)</h2>
+        <div>
+          <h2 class="modal-title">Log Final Replacement Settlement</h2>
+          <div style="font-size:11px; color:#64748b; margin-top:2px;">Moves claim to ERP Stock Task &mdash; claim remains open until you explicitly close it</div>
+        </div>
         <button class="modal-close" onclick="closeModal('modal-replacement')">&times;</button>
       </div>
       <div class="modal-body">
         <form id="form-replacement" onsubmit="handleReplacementSubmit(event)">
           <input type="hidden" id="rep-claim-no">
           <datalist id="rep-dealers-datalist"></datalist>
-          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; margin-bottom:16px;">
-            <div><strong>Claim:</strong> <span id="rep-view-claim"></span> | <strong>Original Model:</strong> <span id="rep-view-model"></span></div>
-            <div><strong>Original Defective Serial:</strong> <span id="rep-view-original-serial" style="font-family:monospace; font-weight:bold;"></span></div>
+          <div class="modal-meta-strip">
+            <div><strong>Claim:</strong> <span id="rep-view-claim"></span> &bull; <strong>Original Model:</strong> <span id="rep-view-model"></span></div>
+            <div style="margin-top:4px;"><strong>Original Defective Serial:</strong> <span id="rep-view-original-serial" class="serial-badge"></span></div>
           </div>
 
           <div class="form-grid form-grid-2">
             <div class="form-group" style="grid-column: span 2;">
-              <label class="form-label">Replaced At (Replacement Location / End) *</label>
+              <label class="form-label">Replaced At (Final Settlement Location / End) *</label>
               <select id="rep-replaced-end" class="form-select" required onchange="handleRepEndChange()">
                 <option value="DISTRIBUTOR_END">🏢 Battery Replaced at Distributor End (Distributor Counter / Stock)</option>
                 <option value="DEALER_END">🤝 Battery Replaced at Dealer End (Authorized Dealer Stock)</option>
