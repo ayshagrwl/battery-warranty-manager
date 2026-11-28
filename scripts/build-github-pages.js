@@ -19,7 +19,7 @@ const shop3d = fs.existsSync(path.join(appsScriptDir, 'shop3d.html'))
   : '';
 
 let html = indexTemplate;
-html = html.replace(/<\?=\s*companyName\s*\?>/g, 'Amaron Battery Hub & Service Care');
+html = html.replace(/<\?=\s*companyName\s*\?>/g, 'Battery Warranty Hub');
 html = html.replace(/<\?!=\s*include\('styles'\);\s*\?>/g, styles);
 html = html.replace(/<\?!=\s*include\('app'\);\s*\?>/g, app);
 html = html.replace(/<\?!=\s*include\('shop3d'\);\s*\?>/g, shop3d);

@@ -587,7 +587,8 @@ function applyStateData(data) {
   BWMS.dashboard = data.dashboard || {};
   BWMS.reports = data.reports || {};
 
-  // Update User Profile Badge
+  // Update User Profile & Shop Branding
+  applyShopBranding();
   var userEl = document.getElementById('current-user-name');
   var avatarEl = document.getElementById('current-user-avatar');
   if (userEl) userEl.textContent = BWMS.currentUser.name || BWMS.currentUser.email || 'Staff Operator';
@@ -604,6 +605,22 @@ function applyStateData(data) {
 
   // Re-render currently active view
   renderCurrentView();
+}
+
+function applyShopBranding() {
+  var cfg = BWMS.config || {};
+  var name = String(cfg.COMPANY_NAME || cfg.company_name || '').trim() || 'Battery Warranty Hub';
+  var sideEl = document.getElementById('sidebar-company-name');
+  if (sideEl) sideEl.textContent = name;
+  if (typeof document !== 'undefined') {
+    document.title = name + ' — Battery Warranty & Claim Management System';
+  }
+  var refresh3d = (typeof refreshShop3dBranding === 'function')
+    ? refreshShop3dBranding
+    : (typeof window !== 'undefined' ? window.refreshShop3dBranding : null);
+  if (typeof refresh3d === 'function') {
+    try { refresh3d(); } catch (e) {}
+  }
 }
 
 function updateSyncStatusBadge(text, state) {
@@ -3516,18 +3533,22 @@ function deleteStaffMember(email) {
 
 function saveSettings() {
   var cfg = {
-    COMPANY_NAME: document.getElementById('cfg-company-name').value,
-    COMPANY_GST: document.getElementById('cfg-company-gst').value,
-    COMPANY_ADDRESS: document.getElementById('cfg-company-address').value,
-    COMPANY_PHONE: document.getElementById('cfg-company-phone').value,
-    COMPANY_EMAIL: document.getElementById('cfg-company-email').value,
-    COMPANY_TERMS: document.getElementById('cfg-company-terms') ? document.getElementById('cfg-company-terms').value : ''
+    COMPANY_NAME: (document.getElementById('cfg-company-name').value || '').trim(),
+    COMPANY_GST: (document.getElementById('cfg-company-gst').value || '').trim(),
+    COMPANY_ADDRESS: (document.getElementById('cfg-company-address').value || '').trim(),
+    COMPANY_PHONE: (document.getElementById('cfg-company-phone').value || '').trim(),
+    COMPANY_EMAIL: (document.getElementById('cfg-company-email').value || '').trim(),
+    COMPANY_TERMS: document.getElementById('cfg-company-terms') ? document.getElementById('cfg-company-terms').value.trim() : ''
   };
 
   callServer('apiSaveConfig', [cfg], function(res) {
     if (res && res.success) {
       showToast('Profile configuration saved to Firebase Firestore.', 'success');
-      BWMS.config = Object.assign(BWMS.config, cfg);
+      BWMS.config = Object.assign({}, BWMS.config, (res.data || cfg));
+      saveStateToLocalCache();
+      applyShopBranding();
+      populateSettingsForm();
+      renderCurrentView();
       syncAllData(false);
     } else {
       showToast((res && res.error) ? res.error : 'Failed to save settings', 'error');
@@ -4137,7 +4158,7 @@ function escapeHtml(val) {
 function getPrintCompanyInfo() {
   var cfg = BWMS.config || {};
   return {
-    name: cfg.COMPANY_NAME || 'Amaron Battery Hub & Service Care',
+    name: cfg.COMPANY_NAME || 'Battery Warranty Hub',
     address: cfg.COMPANY_ADDRESS || 'Shop 14-16, Auto Hub Complex, Ring Road, Surat, Gujarat - 395002',
     phone: cfg.COMPANY_PHONE || '+91 98250 12345',
     email: cfg.COMPANY_EMAIL || 'service@batteryhub.in',
@@ -6475,9 +6496,23 @@ function fbCleanConfig(obj, nowIso) {
     'TICKET_SEQ', 'CLAIM_SEQ', 'RETURN_CHALLAN_SEQ',
     'COMPANY_CHALLAN_SEQ', 'DISPATCH_SEQ'
   ];
+  var cfgMaxLen = {
+    COMPANY_NAME: 200,
+    COMPANY_ADDRESS: 400,
+    COMPANY_PHONE: 50,
+    COMPANY_EMAIL: 150,
+    COMPANY_GST: 30,
+    COMPANY_TERMS: 2000,
+    TIMEZONE: 50,
+    TICKET_PREFIX: 20,
+    CLAIM_PREFIX: 20,
+    RETURN_CHALLAN_PREFIX: 20,
+    COMPANY_CHALLAN_PREFIX: 20,
+    DISPATCH_PREFIX: 20
+  };
   strKeys.forEach(function(k) {
     if (src[k] !== undefined && src[k] !== null) {
-      out[k] = fbStr(src[k], k === 'COMPANY_TERMS' ? 2000 : 400);
+      out[k] = fbStr(src[k], cfgMaxLen[k] || 400);
     }
   });
   seqKeys.forEach(function(k) {
@@ -7959,7 +7994,7 @@ async function executeFirebaseAction(funcName, args) {
 
 function getDefaultSeedState() {
   var defaultConfig = {
-    COMPANY_NAME: 'Amaron Battery Hub & Service Care',
+    COMPANY_NAME: 'Battery Warranty Hub',
     COMPANY_ADDRESS: 'Shop 14-16, Auto Hub Complex, Ring Road, Surat, Gujarat - 395002',
     COMPANY_PHONE: '+91 98250 12345',
     COMPANY_EMAIL: 'service@batteryhub.in',

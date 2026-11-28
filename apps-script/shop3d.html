@@ -1009,7 +1009,21 @@
 
   function getShopBrandName() {
     var cfg = (global.BWMS && global.BWMS.config) ? global.BWMS.config : {};
-    return String(cfg.COMPANY_NAME || cfg.company_name || 'Amaron Battery Hub & Service Care').trim();
+    return String(cfg.COMPANY_NAME || cfg.company_name || 'Battery Warranty Hub').trim();
+  }
+
+  function refreshShop3dBranding() {
+    if (!STATE.initialized || !STATE.signBoardMesh || !STATE.THREE) return;
+    var compName = getShopBrandName();
+    if (compName !== STATE.lastCompanyName) {
+      STATE.lastCompanyName = compName;
+      var oldMap = STATE.signBoardMesh.material.map;
+      var newTex = new STATE.THREE.CanvasTexture(drawShopSignCanvas(compName));
+      STATE.signBoardMesh.material.map = newTex;
+      STATE.signBoardMesh.material.emissiveMap = newTex;
+      STATE.signBoardMesh.material.needsUpdate = true;
+      if (oldMap) try { oldMap.dispose(); } catch (e) {}
+    }
   }
 
   function drawShopSignCanvas(titleText) {
@@ -1571,16 +1585,7 @@
     if (!STATE.initialized || !STATE.dynamicGroup) return;
 
     // Refresh signboards if company name or counts changed
-    var compName = getShopBrandName();
-    if (STATE.signBoardMesh && compName !== STATE.lastCompanyName) {
-      STATE.lastCompanyName = compName;
-      var oldMap = STATE.signBoardMesh.material.map;
-      var newTex = new STATE.THREE.CanvasTexture(drawShopSignCanvas(compName));
-      STATE.signBoardMesh.material.map = newTex;
-      STATE.signBoardMesh.material.emissiveMap = newTex;
-      STATE.signBoardMesh.material.needsUpdate = true;
-      if (oldMap) try { oldMap.dispose(); } catch (e) {}
-    }
+    refreshShop3dBranding();
 
     var buckets = collectZoneBuckets();
     var monKey = buckets.intake.length + ':' + buckets.erp.filter(function(c) { return c.stock_status !== 'UPDATED'; }).length;
@@ -2516,6 +2521,7 @@
 
   global.renderShop3dView = renderShop3dView;
   global.pauseShop3dLoop = pauseShop3dLoop;
+  global.refreshShop3dBranding = refreshShop3dBranding;
   global.shop3dSelectPreset = flyToPreset;
   global.closeShop3dInspector = closeShop3dInspector;
 

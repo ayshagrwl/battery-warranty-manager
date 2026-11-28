@@ -435,6 +435,18 @@ async function runTests() {
   }
   assert(viewsOk, 'All 13 views (including 3D shop floor) navigate and render seamlessly from in-memory store without runtime error');
 
+  // Verify dynamic shop branding updates sidebar, document title, and print info from Settings config
+  const prevCfg = vmContext.BWMS.config;
+  vmContext.applyStateData(Object.assign({}, vmContext.BWMS, {
+    config: { COMPANY_NAME: 'Custom Battery Center' }
+  }));
+  assert(
+    mockDoc.getElementById('sidebar-company-name').textContent === 'Custom Battery Center' &&
+    String(mockDoc.title).startsWith('Custom Battery Center'),
+    'Dynamic shop branding updates sidebar title and page title from Settings COMPANY_NAME'
+  );
+  vmContext.BWMS.config = prevCfg;
+
   // Verify action renderers
   let actionsOk = true;
   try {
