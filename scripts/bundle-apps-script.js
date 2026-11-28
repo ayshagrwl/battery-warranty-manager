@@ -61,7 +61,7 @@ fs.writeFileSync(bundleFile, bundledGs, 'utf8');
 console.log(`\n✨ Unified Script created: dist/apps-script-bundle/Code_All_In_One.gs (${(bundledGs.length / 1024).toFixed(1)} KB)`);
 
 // Copy all HTML files
-const htmlFiles = ['Index.html', 'app.html', 'styles.html'];
+const htmlFiles = ['Index.html', 'app.html', 'styles.html', 'shop3d.html'];
 for (const file of htmlFiles) {
   const src = path.join(srcDir, file);
   const dest = path.join(distDir, file);

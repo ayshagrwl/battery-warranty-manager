@@ -7,6 +7,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
   <?!= include('styles'); ?>
 </head>
 <body>
@@ -26,6 +34,10 @@
         <a class="nav-item active" data-view="dashboard" onclick="navigateTo('dashboard')">
           <span class="nav-icon">📊</span>
           <span>Dashboard</span>
+        </a>
+        <a class="nav-item" data-view="shop-3d" onclick="navigateTo('shop-3d')">
+          <span class="nav-icon">🏪</span>
+          <span>3D Shop Floor</span>
         </a>
         <a class="nav-item" data-view="tickets" onclick="navigateTo('tickets')">
           <span class="nav-icon">📥</span>
@@ -137,6 +149,9 @@
 
           <!-- Quick Actions Bar -->
           <div class="quick-action-bar">
+            <div class="quick-action-chip" onclick="navigateTo('shop-3d')" style="background:#f0fdf4; border-color:#4ade80; color:#15803d; font-weight:700;">
+              <span class="chip-icon">🏪</span> <span>3D Shop View</span>
+            </div>
             <div class="quick-action-chip" onclick="openWarrantyCalcModal()" style="background:#e0f2fe; border-color:#38bdf8; color:#0369a1; font-weight:700;">
               <span class="chip-icon">⚡</span> <span>Warranty Calculator</span>
             </div>
@@ -1418,6 +1433,82 @@
           </div>
         </section>
 
+        <!-- 13. 3D REAL-WORLD SHOP FLOOR VIEW -->
+        <section id="view-shop-3d" class="app-view shop3d-view" style="display:none;">
+          <div class="shop3d-shell">
+            <div class="shop3d-topbar">
+              <div class="shop3d-title-cluster">
+                <span class="shop3d-title-pill">🏪 3D Shop Floor</span>
+                <div class="shop3d-stats-strip">
+                  <button type="button" class="shop3d-stat-chip" onclick="shop3dSelectPreset('intake')" title="Focus Intake Counter">
+                    <span>📥 Intake</span><strong id="shop3d-stat-intake">0</strong>
+                  </button>
+                  <button type="button" class="shop3d-stat-chip" onclick="shop3dSelectPreset('lab')" title="Focus Testing Lab">
+                    <span>🔬 Lab</span><strong id="shop3d-stat-lab">0</strong>
+                  </button>
+                  <button type="button" class="shop3d-stat-chip" onclick="shop3dSelectPreset('dispatch')" title="Focus Dispatch Staging">
+                    <span>📦 Staging</span><strong id="shop3d-stat-dispatch">0</strong>
+                  </button>
+                  <button type="button" class="shop3d-stat-chip" onclick="shop3dSelectPreset('dispatch')" title="Focus Factory Transit Truck">
+                    <span>🚚 Transit</span><strong id="shop3d-stat-transit">0</strong>
+                  </button>
+                  <button type="button" class="shop3d-stat-chip" onclick="shop3dSelectPreset('erp')" title="Focus ERP Stock Gate">
+                    <span>✍️ ERP Due</span><strong id="shop3d-stat-erp">0</strong>
+                  </button>
+                  <button type="button" class="shop3d-stat-chip" onclick="shop3dSelectPreset('loaner')" title="Focus Service Loaner Rack">
+                    <span>🔋 Loaners</span><strong id="shop3d-stat-loaners">0/0</strong>
+                  </button>
+                </div>
+              </div>
+              <div class="shop3d-controls-cluster">
+                <div class="shop3d-search-box">
+                  <span>🔎</span>
+                  <input type="text" id="shop3d-search-input" placeholder="Locate Serial / Ticket / Customer..." oninput="handleShop3dSearch(this.value)">
+                  <span id="shop3d-search-status" class="shop3d-search-status"></span>
+                </div>
+                <button type="button" class="shop3d-ctrl-btn" id="shop3d-btn-theme" onclick="toggleShop3dTheme()" title="Switch Daylight / Evening Workshop Lighting">🌙 Workshop</button>
+                <button type="button" class="shop3d-ctrl-btn active" id="shop3d-btn-labels" onclick="toggleShop3dLabels()" title="Toggle Floating Zone Pins">🏷️ Labels</button>
+                <button type="button" class="shop3d-ctrl-btn" id="shop3d-btn-sample" onclick="toggleShop3dSampleMode()" title="Preview populated sample battery shop">🧪 Sample Shop</button>
+                <button type="button" class="shop3d-ctrl-btn" id="shop3d-btn-reset" onclick="resetShop3dCamera()" title="Reset 3D camera overview">🎯 Reset</button>
+              </div>
+            </div>
+
+            <div class="shop3d-stage">
+              <div id="shop3d-canvas-host" class="shop3d-canvas-host"></div>
+              <div id="shop3d-labels-layer" class="shop3d-labels-layer"></div>
+
+              <div id="shop3d-sample-banner" class="shop3d-sample-banner" style="display:none;">
+                <span>🧪 <strong>Sample Shop Preview (Read-Only):</strong> Showing demo Amaron, Exide &amp; Luminous inventory across all 6 bays.</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="toggleShop3dSampleMode()">Return to Live Data</button>
+              </div>
+
+              <div id="shop3d-loading-banner" class="shop3d-loading-banner" style="display:none;">
+                <div class="auth-spinner" style="margin:0; width:22px; height:22px; border-width:3px;"></div>
+                <span>Building 3D battery service shop...</span>
+              </div>
+
+              <div id="shop3d-fallback-panel" class="shop3d-fallback-panel" style="display:none;"></div>
+              <div id="shop3d-tooltip" class="shop3d-tooltip"></div>
+
+              <div class="shop3d-camera-bar">
+                <button type="button" class="shop3d-preset-btn active" data-preset="overview" onclick="shop3dSelectPreset('overview')">🏪 Full Shop</button>
+                <button type="button" class="shop3d-preset-btn" data-preset="intake" onclick="shop3dSelectPreset('intake')">📥 Intake</button>
+                <button type="button" class="shop3d-preset-btn" data-preset="lab" onclick="shop3dSelectPreset('lab')">🔬 Testing Bench</button>
+                <button type="button" class="shop3d-preset-btn" data-preset="loaner" onclick="shop3dSelectPreset('loaner')">🔋 Loaner Rack</button>
+                <button type="button" class="shop3d-preset-btn" data-preset="dispatch" onclick="shop3dSelectPreset('dispatch')">🚚 Dispatch &amp; Truck</button>
+                <button type="button" class="shop3d-preset-btn" data-preset="erp" onclick="shop3dSelectPreset('erp')">✍️ ERP Gate</button>
+                <button type="button" class="shop3d-preset-btn" data-preset="returns" onclick="shop3dSelectPreset('returns')">↩️ Return Shelf</button>
+              </div>
+
+              <div class="shop3d-hint-pill">Drag to Orbit • Scroll to Zoom • Right-Click Pan • Click any battery or desk to act</div>
+
+              <aside id="shop3d-inspector" class="shop3d-inspector">
+                <div id="shop3d-inspector-body" class="shop3d-inspector-body"></div>
+              </aside>
+            </div>
+          </div>
+        </section>
+
       </main>
     </div>
   </div>
@@ -2644,5 +2735,6 @@
   </script>
 
   <?!= include('app'); ?>
+  <?!= include('shop3d'); ?>
 </body>
 </html>

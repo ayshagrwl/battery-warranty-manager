@@ -813,12 +813,25 @@ function populateSettingsForm() {
 // ─── INSTANT NAVIGATION & ROUTING ─────────────────────────────────────────────
 
 function navigateTo(viewName, params) {
+  var pause3d = (typeof pauseShop3dLoop === 'function') ? pauseShop3dLoop : (typeof window !== 'undefined' ? window.pauseShop3dLoop : null);
+  if (BWMS.activeView === 'shop-3d' && viewName !== 'shop-3d' && typeof pause3d === 'function') {
+    pause3d();
+  }
   BWMS.activeView = viewName;
   var views = document.querySelectorAll('.app-view');
   views.forEach(function(v) { v.style.display = 'none'; });
 
   var targetView = document.getElementById('view-' + viewName);
   if (targetView) targetView.style.display = 'block';
+
+  var contentArea = document.getElementById('content-area');
+  if (contentArea && contentArea.classList) {
+    contentArea.classList.toggle('shop3d-mode', viewName === 'shop-3d');
+  }
+  var floatBar = document.getElementById('floating-quick-bar');
+  if (floatBar) {
+    floatBar.style.display = (viewName === 'shop-3d') ? 'none' : 'flex';
+  }
 
   var navItems = document.querySelectorAll('.sidebar-nav .nav-item');
   navItems.forEach(function(item) {
@@ -845,7 +858,9 @@ function toggleSidebar() {
 
 function renderCurrentView(params) {
   var v = BWMS.activeView;
+  var render3d = (typeof renderShop3dView === 'function') ? renderShop3dView : (typeof window !== 'undefined' ? window.renderShop3dView : null);
   if (v === 'dashboard') renderDashboard();
+  else if (v === 'shop-3d' && typeof render3d === 'function') render3d(params);
   else if (v === 'tickets') renderTicketsTable(params);
   else if (v === 'lab') renderLabTables();
   else if (v === 'claims') renderClaimsTable(params);

@@ -1,0 +1,2553 @@
+<script>
+/**
+ * 3D Real-World Battery Shop Floor Engine (Three.js Digital Twin)
+ * Maps live window.BWMS Firestore records onto 6 physical shop zones:
+ *   1. Reception & Intake Counter (RECEIVED)
+ *   2. Diagnostic & Load Testing Bench (TESTING / TEST_PASSED)
+ *   3. Service / Standby Loaner Rack (serviceBatteries)
+ *   4. Rejection & Return Hold Shelf (TEST_REJECTED / RETURN_CHALLAN)
+ *   5. Claims Dispatch Staging Pallet & Logistics Mini-Truck (CLAIM_CREATED / READY_FOR_COMPANY / SENT_TO_COMPANY)
+ *   6. Replacement Receiving & ERP Stock Gate (REPLACEMENT_RECEIVED / STOCK_UPDATED)
+ */
+(function(global) {
+  'use strict';
+
+  var SHOP_CFG = {
+    floorW: 15.6,
+    floorD: 12.6,
+    wallH: 4.3,
+    cameraPresets: {
+      overview: { label: 'Full Shop', pos: [11.0, 10.4, 12.0], target: [0.6, 0.75, -0.1] },
+      intake:   { label: 'Intake Counter', pos: [-2.2, 3.3, 7.2], target: [-4.0, 0.75, 2.8] },
+      lab:      { label: 'Testing Bench', pos: [-1.7, 3.1, 0.7], target: [-5.1, 1.0, -2.5] },
+      loaner:   { label: 'Loaner Rack', pos: [0.2, 2.8, -0.8], target: [0.2, 1.25, -4.9] },
+      dispatch: { label: 'Dispatch & Truck', pos: [12.4, 5.4, 3.0], target: [6.8, 0.9, -1.2] },
+      erp:      { label: 'ERP & Handover', pos: [1.8, 3.0, 6.9], target: [4.7, 0.95, 3.2] },
+      returns:  { label: 'Return Shelf', pos: [-2.4, 2.6, 7.1], target: [0.1, 0.85, 3.9] }
+    },
+    zones: [
+      { id: 'intake',   title: 'Intake Counter',   preset: 'intake',   anchor: [-4.2, 2.15, 2.7], badgeColor: '#0284c7' },
+      { id: 'lab',      title: 'Testing Lab',      preset: 'lab',      anchor: [-5.1, 2.25, -2.6], badgeColor: '#d97706' },
+      { id: 'loaner',   title: 'Loaner Pool',      preset: 'loaner',   anchor: [0.2, 2.75, -4.9], badgeColor: '#16a34a' },
+      { id: 'returns',  title: 'Return Hold',      preset: 'returns',  anchor: [0.1, 2.05, 3.9], badgeColor: '#dc2626' },
+      { id: 'dispatch', title: 'Dispatch Pallet',  preset: 'dispatch', anchor: [4.6, 2.15, -2.6], badgeColor: '#7c3aed' },
+      { id: 'transit',  title: 'Factory Transit',  preset: 'dispatch', anchor: [10.1, 2.85, 0.7], badgeColor: '#ea580c' },
+      { id: 'erp',      title: 'ERP & Handover',   preset: 'erp',      anchor: [4.7, 2.25, 3.2], badgeColor: '#0d9488' }
+    ]
+  };
+
+  var STATE = {
+    initialized: false,
+    initializing: false,
+    webglSupported: true,
+    THREE: null,
+    OrbitControls: null,
+    renderer: null,
+    scene: null,
+    camera: null,
+    controls: null,
+    raycaster: null,
+    pointer: { x: 0, y: 0 },
+    isPointerInside: false,
+    pointerDownPos: null,
+    rafId: null,
+    resizeObserver: null,
+    theme: 'day',
+    showLabels: true,
+    sampleMode: false,
+    activePreset: 'overview',
+    searchQuery: '',
+    highlightedId: null,
+    selectedId: null,
+    hoverId: null,
+    cameraAnim: null,
+    staticBuilt: false,
+    dynamicGroup: null,
+    signBoardMesh: null,
+    monitorScreenMesh: null,
+    lastCompanyName: '',
+    lastMonitorKey: '',
+    lights: {},
+    sceneObjects: [],
+    pickables: [],
+    zoneLabels: {},
+    zoneCounts: {},
+    labelElements: {},
+    geoCache: {},
+    texCache: new Map(),
+    pulseTargets: [],
+    clockStart: Date.now(),
+    lastDataFingerprint: ''
+  };
+
+  // ─── PUBLIC LIFECYCLE ENTRYPOINTS ──────────────────────────────────────────
+
+  function renderShop3dView(params) {
+    if (params && params.preset && SHOP_CFG.cameraPresets[params.preset]) {
+      STATE.activePreset = params.preset;
+    }
+    if (params && typeof params.sample === 'boolean') {
+      STATE.sampleMode = params.sample;
+    }
+
+    updateToolbarUI();
+    updateStatChips();
+
+    var host = document.getElementById('shop3d-canvas-host');
+    if (!host) return;
+
+    if (!isWebGLAvailable()) {
+      STATE.webglSupported = false;
+      renderFallbackSummary('WebGL 3D rendering is unavailable in this browser or test environment.');
+      return;
+    }
+
+    if (!STATE.initialized && !STATE.initializing) {
+      bootThreeShop();
+      return;
+    }
+
+    if (STATE.initialized) {
+      syncShopUnits(true);
+      resumeRenderLoop();
+      handleResize();
+      if (params && params.preset) {
+        flyToPreset(params.preset);
+      }
+    }
+  }
+
+  function pauseShop3dLoop() {
+    if (STATE.rafId) {
+      cancelAnimationFrame(STATE.rafId);
+      STATE.rafId = null;
+    }
+    hideTooltip();
+  }
+
+  function isWebGLAvailable() {
+    try {
+      if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+      if (typeof window.WebGLRenderingContext === 'undefined') return false;
+      var c = document.createElement('canvas');
+      if (!c || typeof c.getContext !== 'function') return false;
+      return Boolean(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function loadThreeModules() {
+    if (window.THREE_SHOP_MODULES && window.THREE_SHOP_MODULES.THREE && window.THREE_SHOP_MODULES.OrbitControls) {
+      return window.THREE_SHOP_MODULES;
+    }
+
+    var sources = [
+      {
+        three: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js',
+        orbit: 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js',
+        useBareFallback: true
+      },
+      {
+        three: 'https://esm.sh/three@0.170.0',
+        orbit: 'https://esm.sh/three@0.170.0/examples/jsm/controls/OrbitControls.js',
+        useBareFallback: false
+      }
+    ];
+
+    // Prefer importmap specifiers first if browser supports importmap
+    try {
+      var m1 = await Promise.all([import('three'), import('three/addons/controls/OrbitControls.js')]);
+      window.THREE_SHOP_MODULES = { THREE: m1[0], OrbitControls: m1[1].OrbitControls };
+      return window.THREE_SHOP_MODULES;
+    } catch (importMapErr) {
+      // Fall back to esm.sh which rewrites bare imports automatically
+      try {
+        var m2 = await Promise.all([
+          import(sources[1].three),
+          import(sources[1].orbit)
+        ]);
+        window.THREE_SHOP_MODULES = { THREE: m2[0], OrbitControls: m2[1].OrbitControls };
+        return window.THREE_SHOP_MODULES;
+      } catch (cdnErr) {
+        throw cdnErr || importMapErr;
+      }
+    }
+  }
+
+  async function bootThreeShop() {
+    if (STATE.initializing || STATE.initialized) return;
+    STATE.initializing = true;
+    setLoadingBanner(true, 'Building 3D battery service shop & loading live stock...');
+
+    try {
+      var mods = await loadThreeModules();
+      STATE.THREE = mods.THREE;
+      STATE.OrbitControls = mods.OrbitControls;
+
+      setupRendererAndScene();
+      buildShopArchitecture();
+      STATE.staticBuilt = true;
+      STATE.initialized = true;
+      syncShopUnits(true);
+      bindSceneInteractions();
+      applyThemeLighting(STATE.theme);
+      createZoneLabelElements();
+
+      STATE.initializing = false;
+      setLoadingBanner(false);
+      setFallbackVisible(false);
+
+      if (global.BWMS && global.BWMS.activeView === 'shop-3d') {
+        resumeRenderLoop();
+        handleResize();
+        if (STATE.activePreset && STATE.activePreset !== 'overview') {
+          flyToPreset(STATE.activePreset);
+        }
+      }
+    } catch (err) {
+      console.warn('3D Shop initialization warning:', err);
+      STATE.initializing = false;
+      setLoadingBanner(false);
+      renderFallbackSummary('Could not load 3D WebGL engine (offline or CDN blocked). Showing live operational shop summary.');
+    }
+  }
+
+  function setupRendererAndScene() {
+    var THREE = STATE.THREE;
+    var host = document.getElementById('shop3d-canvas-host');
+    if (!host) throw new Error('Missing #shop3d-canvas-host');
+
+    host.innerHTML = '';
+    var w = Math.max(host.clientWidth || 960, 320);
+    var h = Math.max(host.clientHeight || 560, 320);
+
+    var renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    host.appendChild(renderer.domElement);
+
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xdbeafe);
+    scene.fog = new THREE.Fog(0xdbeafe, 24, 52);
+
+    var camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 110);
+    var ov = SHOP_CFG.cameraPresets.overview;
+    camera.position.set(ov.pos[0], ov.pos[1], ov.pos[2]);
+
+    var controls = new STATE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(ov.target[0], ov.target[1], ov.target[2]);
+    controls.minDistance = 2.2;
+    controls.maxDistance = 26;
+    controls.maxPolarAngle = Math.PI * 0.485;
+    controls.minPolarAngle = 0.14;
+
+    var dynamicGroup = new THREE.Group();
+    dynamicGroup.name = 'DynamicUnits';
+    scene.add(dynamicGroup);
+
+    STATE.renderer = renderer;
+    STATE.scene = scene;
+    STATE.camera = camera;
+    STATE.controls = controls;
+    STATE.raycaster = new THREE.Raycaster();
+    STATE.dynamicGroup = dynamicGroup;
+
+    if (typeof ResizeObserver !== 'undefined') {
+      STATE.resizeObserver = new ResizeObserver(function() {
+        handleResize();
+      });
+      STATE.resizeObserver.observe(host);
+    }
+    window.addEventListener('resize', handleResize);
+  }
+
+  function handleResize() {
+    if (!STATE.renderer || !STATE.camera) return;
+    var host = document.getElementById('shop3d-canvas-host');
+    if (!host) return;
+    var w = host.clientWidth;
+    var h = host.clientHeight;
+    if (w < 10 || h < 10) return;
+    STATE.camera.aspect = w / h;
+    STATE.camera.updateProjectionMatrix();
+    STATE.renderer.setSize(w, h);
+  }
+
+  // ─── SHOP ARCHITECTURE & REALISTIC WORKSHOP PROPS ──────────────────────────
+
+  function buildShopArchitecture() {
+    var THREE = STATE.THREE;
+    var scene = STATE.scene;
+    var W = SHOP_CFG.floorW;
+    var D = SHOP_CFG.floorD;
+    var H = SHOP_CFG.wallH;
+
+    // 1. Lights Rig
+    var hemi = new THREE.HemisphereLight(0xf8fafc, 0x64748b, 0.95);
+    scene.add(hemi);
+
+    var sun = new THREE.DirectionalLight(0xfff7ed, 1.6);
+    sun.position.set(11, 14, 13);
+    sun.castShadow = true;
+    sun.shadow.mapSize.width = 2048;
+    sun.shadow.mapSize.height = 2048;
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 42;
+    sun.shadow.camera.left = -13;
+    sun.shadow.camera.right = 15;
+    sun.shadow.camera.top = 12;
+    sun.shadow.camera.bottom = -12;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    var benchSpot = new THREE.PointLight(0xfffbeb, 1.35, 11, 1.5);
+    benchSpot.position.set(-5.0, 3.2, -2.5);
+    scene.add(benchSpot);
+
+    var counterLight = new THREE.PointLight(0xe0f2fe, 1.0, 10, 1.5);
+    counterLight.position.set(-4.3, 3.2, 2.8);
+    scene.add(counterLight);
+
+    var rackLight = new THREE.PointLight(0xf8fafc, 1.0, 12, 1.5);
+    rackLight.position.set(2.2, 3.3, -2.5);
+    scene.add(rackLight);
+
+    STATE.lights = { hemi: hemi, sun: sun, benchSpot: benchSpot, counterLight: counterLight, rackLight: rackLight };
+
+    // 2. Exterior Street Apron & Asphalt Road
+    var apronMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.92, metalness: 0.04 });
+    var apron = new THREE.Mesh(new THREE.BoxGeometry(30, 0.12, 24), apronMat);
+    apron.position.set(2.0, -0.07, 1.5);
+    apron.receiveShadow = true;
+    scene.add(apron);
+
+    var roadMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.94 });
+    var road = new THREE.Mesh(new THREE.BoxGeometry(30, 0.04, 4.4), roadMat);
+    road.position.set(2.0, -0.005, 11.2);
+    road.receiveShadow = true;
+    scene.add(road);
+
+    var curb = new THREE.Mesh(new THREE.BoxGeometry(30, 0.08, 0.25), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 }));
+    curb.position.set(2.0, 0.02, 8.95);
+    scene.add(curb);
+
+    // 3. Shop Epoxy Concrete Floor
+    var floorTex = createFloorTexture();
+    var floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.55, metalness: 0.08 });
+    var floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0.004;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    // Safety floor bay strips
+    addFloorBayOutline(-3.9, 2.9, 4.8, 3.4, 0x0284c7);  // Intake Bay
+    addFloorBayOutline(-5.1, -2.6, 4.2, 3.0, 0xd97706); // Lab Bench Bay
+    addFloorBayOutline(0.2, -4.8, 4.6, 1.5, 0x16a34a);  // Loaner Rack Bay
+    addFloorBayOutline(0.1, 3.9, 2.9, 1.4, 0xdc2626);   // Return Hold Bay
+    addFloorBayOutline(4.6, -2.5, 3.0, 2.4, 0x7c3aed);  // Dispatch Staging Bay
+    addFloorBayOutline(4.7, 3.2, 3.2, 2.1, 0x0d9488);   // ERP & Handover Bay
+
+    // 4. Walls & Open Rolling Shutter
+    var wallMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
+    var dadoMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+    var metalDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
+    var steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4, metalness: 0.7 });
+
+    // Back wall (Z = -6.3)
+    addWallSegment(0, H / 2, -D / 2, W, H, 0.18, wallMat, dadoMat);
+    // Left wall (X = -7.8)
+    addWallSegment(-W / 2, H / 2, 0, 0.18, H, D, wallMat, dadoMat);
+
+    // Right wall (X = +7.8) split by 3.8m Rolling Shutter Opening (Z: -1.7 to +2.1)
+    addWallSegment(W / 2, H / 2, -4.0, 0.18, H, 4.6, wallMat, dadoMat);
+    addWallSegment(W / 2, H / 2, 4.2, 0.18, H, 4.2, wallMat, dadoMat);
+    // Header above shutter
+    var shutterTop = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.2, 3.8), wallMat);
+    shutterTop.position.set(W / 2, 3.7, 0.2);
+    shutterTop.castShadow = true;
+    scene.add(shutterTop);
+    // Rolled-up shutter drum + hazard side posts
+    var drum = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 3.9, 16), steelMat);
+    drum.rotation.x = Math.PI / 2;
+    drum.position.set(W / 2 + 0.08, 3.18, 0.2);
+    scene.add(drum);
+    var shutterHood = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, 4.0), new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.5 }));
+    shutterHood.position.set(W / 2 + 0.08, 3.22, 0.2);
+    scene.add(shutterHood);
+    addHazardBollard(W / 2 - 0.18, -1.75);
+    addHazardBollard(W / 2 - 0.18, 2.15);
+
+    // Front glass storefront (Z = +6.3)
+    var kneeLeft = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.85, 0.18), dadoMat);
+    kneeLeft.position.set(-5.0, 0.425, D / 2);
+    kneeLeft.castShadow = true;
+    scene.add(kneeLeft);
+    var kneeRight = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.85, 0.18), dadoMat);
+    kneeRight.position.set(4.4, 0.425, D / 2);
+    kneeRight.castShadow = true;
+    scene.add(kneeRight);
+
+    var glassMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.22,
+      roughness: 0.1,
+      metalness: 0.15
+    });
+    var glassLeft = new THREE.Mesh(new THREE.BoxGeometry(5.4, 2.25, 0.04), glassMat);
+    glassLeft.position.set(-5.0, 1.98, D / 2);
+    scene.add(glassLeft);
+    var glassRight = new THREE.Mesh(new THREE.BoxGeometry(6.6, 2.25, 0.04), glassMat);
+    glassRight.position.set(4.4, 1.98, D / 2);
+    scene.add(glassRight);
+
+    // Mullions & storefront lintel
+    [-7.7, -5.0, -2.25, 0.95, 3.2, 5.5, 7.7].forEach(function(mx) {
+      var mullion = new THREE.Mesh(new THREE.BoxGeometry(0.09, 3.15, 0.14), metalDark);
+      mullion.position.set(mx, 1.57, D / 2);
+      scene.add(mullion);
+    });
+    // Walk-in glass entry doors (ajar) & welcome mat at X: -0.65, Z: +6.3
+    var doorGlassMat = new THREE.MeshStandardMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.28, roughness: 0.08, metalness: 0.2 });
+    var doorFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, 0.05), doorGlassMat);
+    doorFrameL.position.set(-1.75, 1.18, D / 2 - 0.35);
+    doorFrameL.rotation.y = 0.65;
+    scene.add(doorFrameL);
+    var doorFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.35, 0.05), doorGlassMat);
+    doorFrameR.position.set(0.45, 1.18, D / 2 - 0.35);
+    doorFrameR.rotation.y = -0.65;
+    scene.add(doorFrameR);
+    var welcomeMat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.02, 0.95), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.95 }));
+    welcomeMat.position.set(-0.65, 0.012, D / 2 + 0.15);
+    scene.add(welcomeMat);
+
+    var lintel = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, 0.68, 0.24), wallMat);
+    lintel.position.set(0, 3.45, D / 2);
+    lintel.castShadow = true;
+    scene.add(lintel);
+
+    // Exterior Shop Awning & Brand Fascia Sign
+    var fasciaBg = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.85, 0.42), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 }));
+    fasciaBg.position.set(0, 3.55, D / 2 + 0.32);
+    fasciaBg.castShadow = true;
+    scene.add(fasciaBg);
+
+    var signMesh = createShopSignMesh();
+    signMesh.position.set(0, 3.55, D / 2 + 0.54);
+    scene.add(signMesh);
+    STATE.signBoardMesh = signMesh;
+
+    // Interior back-wall banner board
+    var backBanner = createInteriorBannerMesh();
+    backBanner.position.set(-1.5, 3.15, -D / 2 + 0.12);
+    scene.add(backBanner);
+
+    // Two framed wall posters on back/left walls
+    var poster1 = createPosterMesh('DIAGNOSTIC LAB PROTOCOL', '1. Open Circuit Voltage (OCV)\n2. Cell Specific Gravity (1.18-1.26)\n3. 15s Carbon-Pile Load Test\n4. Physical Casing & Terminal Check', '#d97706');
+    poster1.rotation.y = Math.PI / 2;
+    poster1.position.set(-W / 2 + 0.11, 2.25, -2.6);
+    scene.add(poster1);
+
+    var poster2 = createPosterMesh('WARRANTY & ERP GATE', 'PASS -> Claim (CLM) -> Dispatch (DSP)\nREP -> ERP Voucher (STK) -> Close\nREJECT -> Return Challan (DC-RET)', '#0284c7');
+    poster2.position.set(4.5, 2.65, -D / 2 + 0.12);
+    scene.add(poster2);
+
+    // Light perimeter ceiling beams & wall-mounted shop LED fixtures (keeps isometric interior unobstructed)
+    [-5.8, 5.8].forEach(function(bz) {
+      var beam = new THREE.Mesh(new THREE.BoxGeometry(W, 0.08, 0.12), steelMat);
+      beam.position.set(0, H - 0.05, bz);
+      scene.add(beam);
+    });
+    var ledMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe0f2fe, emissiveIntensity: 0.95 });
+    [-4.2, 0.2, 4.4].forEach(function(lx) {
+      var fix = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 0.14), steelMat);
+      fix.position.set(lx, H - 0.18, -D / 2 + 0.14);
+      scene.add(fix);
+      var tube = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.04, 0.10), ledMat);
+      tube.position.set(lx, H - 0.21, -D / 2 + 0.16);
+      scene.add(tube);
+    });
+    [-2.8, 2.8].forEach(function(lz) {
+      var fixL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 1.5), steelMat);
+      fixL.position.set(-W / 2 + 0.14, H - 0.18, lz);
+      scene.add(fixL);
+      var tubeL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.04, 1.4), ledMat);
+      tubeL.position.set(-W / 2 + 0.16, H - 0.21, lz);
+      scene.add(tubeL);
+    });
+
+    // Roadside Brand Standee outside entrance
+    buildRoadsideStandee(-1.8, D / 2 + 1.5);
+
+    // Build Functional Zone Props
+    buildIntakeCounterProp(-5.1, 3.1);
+    buildTestingBenchProp(-5.3, -2.6);
+    buildLoanerRackProp(0.2, -4.9);
+    buildReturnShelfProp(0.1, 3.9);
+    buildDispatchPalletProp(4.6, -2.6);
+    buildDeliveryTruckProp(10.2, 0.6);
+    buildErpGateRackProp(4.7, 3.2);
+  }
+
+  function addWallSegment(x, y, z, w, h, d, upperMat, dadoMat) {
+    var THREE = STATE.THREE;
+    var dadoH = 1.15;
+    var upperH = h - dadoH;
+    var dado = new THREE.Mesh(new THREE.BoxGeometry(w, dadoH, d), dadoMat);
+    dado.position.set(x, dadoH / 2, z);
+    dado.receiveShadow = true;
+    dado.castShadow = true;
+    STATE.scene.add(dado);
+
+    var upper = new THREE.Mesh(new THREE.BoxGeometry(w, upperH, d), upperMat);
+    upper.position.set(x, dadoH + upperH / 2, z);
+    upper.receiveShadow = true;
+    upper.castShadow = true;
+    STATE.scene.add(upper);
+  }
+
+  function addHazardBollard(x, z) {
+    var THREE = STATE.THREE;
+    var post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.08, 1.05, 12),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 })
+    );
+    post.position.set(x, 0.525, z);
+    post.castShadow = true;
+    STATE.scene.add(post);
+    var band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.084, 0.084, 0.22, 12),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a })
+    );
+    band.position.set(x, 0.8, z);
+    STATE.scene.add(band);
+  }
+
+  function addFloorBayOutline(cx, cz, w, d, hexColor) {
+    var THREE = STATE.THREE;
+    var mat = new THREE.MeshBasicMaterial({ color: hexColor, transparent: true, opacity: 0.55 });
+    var t = 0.055;
+    var top = new THREE.Mesh(new THREE.PlaneGeometry(w, t), mat);
+    top.rotation.x = -Math.PI / 2;
+    top.position.set(cx, 0.01, cz - d / 2);
+    STATE.scene.add(top);
+    var bot = top.clone();
+    bot.position.set(cx, 0.01, cz + d / 2);
+    STATE.scene.add(bot);
+    var left = new THREE.Mesh(new THREE.PlaneGeometry(t, d), mat);
+    left.rotation.x = -Math.PI / 2;
+    left.position.set(cx - w / 2, 0.01, cz);
+    STATE.scene.add(left);
+    var right = left.clone();
+    right.position.set(cx + w / 2, 0.01, cz);
+    STATE.scene.add(right);
+  }
+
+  function buildRoadsideStandee(x, z) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(x, 0, z);
+    var base = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.45), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
+    base.position.y = 0.04;
+    base.castShadow = true;
+    g.add(base);
+
+    var board = new THREE.Mesh(new THREE.BoxGeometry(0.66, 1.38, 0.06), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+    board.position.y = 0.77;
+    board.castShadow = true;
+    g.add(board);
+
+    var poster = createPosterMesh('AUTHORIZED WARRANTY HUB', 'AMARON  •  EXIDE\nTATA GREEN  •  LUMINOUS\n\nLoad Testing  •  Loaner Pool\nInstant Pro-Rata Check', '#16a34a');
+    poster.scale.set(0.55, 0.72, 1);
+    poster.position.set(0, 0.8, 0.036);
+    g.add(poster);
+    STATE.scene.add(g);
+  }
+
+  function buildIntakeCounterProp(cx, cz) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+
+    var bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+    var topMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 });
+    var accentMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.25 });
+
+    // Main counter front + L return
+    var mainBody = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.96, 0.72), bodyMat);
+    mainBody.position.set(0, 0.48, 0);
+    mainBody.castShadow = true;
+    mainBody.receiveShadow = true;
+    g.add(mainBody);
+
+    var mainTop = new THREE.Mesh(new THREE.BoxGeometry(2.72, 0.07, 0.82), topMat);
+    mainTop.position.set(0, 0.995, 0);
+    mainTop.castShadow = true;
+    g.add(mainTop);
+
+    var stripe = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.14, 0.03), accentMat);
+    stripe.position.set(0, 0.74, 0.37);
+    g.add(stripe);
+
+    // POS Monitor + Thermal Printer
+    var stand = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.1), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+    stand.position.set(-0.55, 1.12, -0.06);
+    g.add(stand);
+
+    var monFrame = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.38, 0.04), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+    monFrame.position.set(-0.55, 1.32, -0.05);
+    monFrame.castShadow = true;
+    g.add(monFrame);
+
+    var scr = createMonitorScreenMesh(0, 0);
+    scr.position.set(-0.55, 1.32, -0.028);
+    g.add(scr);
+    STATE.monitorScreenMesh = scr;
+
+    var printer = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.24), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+    printer.position.set(0.25, 1.1, 0.06);
+    printer.castShadow = true;
+    g.add(printer);
+    var paper = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.01), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    paper.position.set(0.25, 1.2, 0.08);
+    paper.rotation.x = -0.25;
+    g.add(paper);
+
+    // Rubberized Intake Drop-off Mat next to counter
+    var mat = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.03, 1.65), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 }));
+    mat.position.set(2.3, 0.015, 0.1);
+    mat.receiveShadow = true;
+    g.add(mat);
+
+    // Make counter clickable to open Intake Modal
+    registerPropPickable(g, {
+      id: 'PROP-INTAKE-COUNTER',
+      kind: 'prop',
+      zone: 'intake',
+      title: 'Reception & Intake Counter',
+      subtitle: 'Receive defective batteries from customers & dealers',
+      actionType: 'intake',
+      targetView: 'tickets'
+    }, [mainBody, mainTop, monFrame]);
+
+    STATE.scene.add(g);
+  }
+
+  function buildTestingBenchProp(cx, cz) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+
+    var steel = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.6 });
+    var woodTop = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72 });
+    var matRubber = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+
+    // Bench Legs
+    [[-1.6, -0.4], [1.6, -0.4], [-1.6, 0.4], [1.6, 0.4]].forEach(function(p) {
+      var leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.88, 0.08), steel);
+      leg.position.set(p[0], 0.44, p[1]);
+      leg.castShadow = true;
+      g.add(leg);
+    });
+
+    // Bench Top & Lower Shelf
+    var top = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.07, 1.05), woodTop);
+    top.position.set(0, 0.91, 0);
+    top.castShadow = true;
+    top.receiveShadow = true;
+    g.add(top);
+
+    var rubber = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.02, 0.85), matRubber);
+    rubber.position.set(-0.35, 0.955, 0.03);
+    rubber.receiveShadow = true;
+    g.add(rubber);
+
+    var lower = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.05, 0.9), steel);
+    lower.position.set(0, 0.25, 0);
+    lower.receiveShadow = true;
+    g.add(lower);
+
+    // Carbon-Pile Load Tester Box
+    var tester = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.28), new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.4, metalness: 0.35 }));
+    tester.position.set(-1.35, 1.12, -0.25);
+    tester.castShadow = true;
+    g.add(tester);
+    var dial = createTesterDialMesh();
+    dial.position.set(-1.35, 1.14, -0.105);
+    g.add(dial);
+
+    // Digital Multimeter + Hydrometer + Distilled Water Bottle
+    var dmm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.24), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 }));
+    dmm.position.set(-0.92, 0.98, -0.25);
+    g.add(dmm);
+
+    var waterCan = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.16), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 }));
+    waterCan.position.set(1.42, 1.11, -0.28);
+    waterCan.castShadow = true;
+    g.add(waterCan);
+
+    // Fire extinguisher next to bench
+    var ext = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.56, 14), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35 }));
+    ext.position.set(-2.05, 0.28, 0.65);
+    ext.castShadow = true;
+    g.add(ext);
+
+    registerPropPickable(g, {
+      id: 'PROP-LAB-BENCH',
+      kind: 'prop',
+      zone: 'lab',
+      title: 'Diagnostic & Load Testing Bench',
+      subtitle: '15s Carbon-Pile Load Test, OCV & Specific Gravity Checks',
+      actionType: 'navigate',
+      targetView: 'lab'
+    }, [top, tester]);
+
+    STATE.scene.add(g);
+  }
+
+  function buildLoanerRackProp(cx, cz) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+
+    var frameMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.45, metalness: 0.45 });
+    var shelfMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.52, metalness: 0.35 });
+    var W = 4.2;
+    var D = 0.78;
+    var H = 2.3;
+
+    // 6 vertical slotted uprights
+    [-W / 2, 0, W / 2].forEach(function(px) {
+      [-D / 2, D / 2].forEach(function(pz) {
+        var post = new THREE.Mesh(new THREE.BoxGeometry(0.06, H, 0.06), frameMat);
+        post.position.set(px, H / 2, pz);
+        post.castShadow = true;
+        g.add(post);
+      });
+    });
+
+    // 3 shelves
+    var loanerMeshes = [];
+    [0.24, 1.02, 1.80].forEach(function(sy) {
+      var shelf = new THREE.Mesh(new THREE.BoxGeometry(W + 0.06, 0.05, D + 0.04), shelfMat);
+      shelf.position.set(0, sy, 0);
+      shelf.castShadow = true;
+      shelf.receiveShadow = true;
+      g.add(shelf);
+      loanerMeshes.push(shelf);
+    });
+
+    var header = createRackHeaderMesh('SERVICE / STANDBY LOANER RACK', '#16a34a', 3.4, 0.36);
+    header.position.set(0, 2.52, D / 2);
+    g.add(header);
+    loanerMeshes.push(header);
+
+    registerPropPickable(g, {
+      id: 'PROP-LOANER-RACK',
+      kind: 'prop',
+      zone: 'loaner',
+      title: 'Service / Standby Battery Pool Rack',
+      subtitle: 'Manage AVAILABLE, ASSIGNED & BLOCKED loaner units',
+      actionType: 'navigate',
+      targetView: 'service-batteries'
+    }, loanerMeshes);
+
+    STATE.scene.add(g);
+  }
+
+  function buildReturnShelfProp(cx, cz) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+
+    var frameMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5, metalness: 0.35 });
+    var shelfMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
+    var W = 2.5;
+    var D = 0.72;
+    var H = 1.55;
+
+    [-W / 2, W / 2].forEach(function(px) {
+      [-D / 2, D / 2].forEach(function(pz) {
+        var post = new THREE.Mesh(new THREE.BoxGeometry(0.055, H, 0.055), frameMat);
+        post.position.set(px, H / 2, pz);
+        post.castShadow = true;
+        g.add(post);
+      });
+    });
+
+    [0.22, 0.94].forEach(function(sy) {
+      var shelf = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.05, D), shelfMat);
+      shelf.position.set(0, sy, 0);
+      shelf.castShadow = true;
+      shelf.receiveShadow = true;
+      g.add(shelf);
+    });
+
+    var header = createRackHeaderMesh('REJECTED — RETURN HOLD (DC-RET)', '#dc2626', 2.35, 0.32);
+    header.position.set(0, 1.74, 0);
+    g.add(header);
+
+    registerPropPickable(g, {
+      id: 'PROP-RETURN-SHELF',
+      kind: 'prop',
+      zone: 'returns',
+      title: 'Rejected Battery Return Shelf',
+      subtitle: 'Generate DC-RET challans & complete customer handover',
+      actionType: 'navigate',
+      targetView: 'challans'
+    }, [header]);
+
+    STATE.scene.add(g);
+  }
+
+  function buildDispatchPalletProp(cx, cz) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+
+    var wood = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.85 });
+    // Wooden pallet runners & slats
+    [-0.95, 0, 0.95].forEach(function(rx) {
+      var runner = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.75), wood);
+      runner.position.set(rx, 0.06, 0);
+      runner.castShadow = true;
+      g.add(runner);
+    });
+    for (var s = -0.75; s <= 0.76; s += 0.25) {
+      var slat = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.04, 0.16), wood);
+      slat.position.set(0, 0.14, s);
+      slat.castShadow = true;
+      slat.receiveShadow = true;
+      g.add(slat);
+    }
+
+    // Corner pallet stanchion sign
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.65, 8), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+    pole.position.set(1.05, 0.825, -0.82);
+    g.add(pole);
+
+    var header = createRackHeaderMesh('FACTORY DISPATCH STAGING', '#7c3aed', 2.1, 0.32);
+    header.position.set(0.1, 1.65, -0.82);
+    g.add(header);
+
+    registerPropPickable(g, {
+      id: 'PROP-DISPATCH-PALLET',
+      kind: 'prop',
+      zone: 'dispatch',
+      title: 'Company Dispatch Staging Pallet',
+      subtitle: 'Batch verified warranty claims into DC-COM dispatches',
+      actionType: 'dispatch',
+      targetView: 'pending-company'
+    }, [header]);
+
+    STATE.scene.add(g);
+  }
+
+  function buildDeliveryTruckProp(cx, cz) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+
+    var cabMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.2 });
+    var bedMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.35 });
+    var railMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.5 });
+    var tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 });
+    var glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.3 });
+
+    // Cargo bed (faces towards shop at -X, cab at +Z or +X; let's point cab toward +Z road, cargo bed open toward -X shop!)
+    var chassis = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.22, 4.1), bedMat);
+    chassis.position.set(0, 0.55, 0);
+    chassis.castShadow = true;
+    g.add(chassis);
+
+    // Flatbed floor
+    var bed = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.08, 2.75), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 }));
+    bed.position.set(0, 0.7, -0.62);
+    bed.receiveShadow = true;
+    g.add(bed);
+
+    // Side rails (low on shop-facing left side so batteries stay visible!)
+    var railBack = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.42, 0.06), railMat);
+    railBack.position.set(0, 0.94, -1.97);
+    g.add(railBack);
+    var railRight = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 2.75), railMat);
+    railRight.position.set(0.95, 0.94, -0.62);
+    g.add(railRight);
+    var railLeft = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 2.75), railMat);
+    railLeft.position.set(-0.95, 0.84, -0.62);
+    g.add(railLeft);
+
+    // Cab at front (+Z)
+    var cab = new THREE.Mesh(new THREE.BoxGeometry(1.88, 1.38, 1.28), cabMat);
+    cab.position.set(0, 1.35, 1.42);
+    cab.castShadow = true;
+    g.add(cab);
+
+    var windshield = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.56, 0.06), glassMat);
+    windshield.position.set(0, 1.56, 2.06);
+    g.add(windshield);
+
+    // Headlights
+    var hlMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfef08a, emissiveIntensity: 0.7 });
+    [-0.68, 0.68].forEach(function(hx) {
+      var hl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.05), hlMat);
+      hl.position.set(hx, 0.92, 2.07);
+      g.add(hl);
+    });
+
+    // 4 Wheels
+    [[-0.92, 1.4], [0.92, 1.4], [-0.92, -1.25], [0.92, -1.25]].forEach(function(wpos) {
+      var tire = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 16), tireMat);
+      tire.rotation.z = Math.PI / 2;
+      tire.position.set(wpos[0], 0.34, wpos[1]);
+      tire.castShadow = true;
+      g.add(tire);
+    });
+
+    var sign = createRackHeaderMesh('COMPANY TRANSIT VAN (SENT)', '#ea580c', 2.25, 0.32);
+    sign.rotation.y = -Math.PI / 2;
+    sign.position.set(-1.02, 2.15, 0.75);
+    g.add(sign);
+
+    registerPropPickable(g, {
+      id: 'PROP-TRANSIT-TRUCK',
+      kind: 'prop',
+      zone: 'dispatch',
+      title: 'Factory Dispatch Mini-Truck',
+      subtitle: 'Claims currently in manufacturer possession (SENT_TO_COMPANY)',
+      actionType: 'navigate',
+      targetView: 'replacement-pending'
+    }, [cab, bed, sign]);
+
+    STATE.scene.add(g);
+  }
+
+  function buildErpGateRackProp(cx, cz) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+
+    var frameMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.45, metalness: 0.35 });
+    var shelfMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
+    var W = 2.75;
+    var D = 0.78;
+    var H = 1.65;
+
+    [-W / 2, W / 2].forEach(function(px) {
+      [-D / 2, D / 2].forEach(function(pz) {
+        var post = new THREE.Mesh(new THREE.BoxGeometry(0.055, H, 0.055), frameMat);
+        post.position.set(px, H / 2, pz);
+        post.castShadow = true;
+        g.add(post);
+      });
+    });
+
+    [0.24, 0.96].forEach(function(sy) {
+      var shelf = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.05, D), shelfMat);
+      shelf.position.set(0, sy, 0);
+      shelf.castShadow = true;
+      shelf.receiveShadow = true;
+      g.add(shelf);
+    });
+
+    var header = createRackHeaderMesh('REPLACEMENT & ERP STOCK GATE', '#0d9488', 2.55, 0.34);
+    header.position.set(0, 1.84, 0);
+    g.add(header);
+
+    registerPropPickable(g, {
+      id: 'PROP-ERP-RACK',
+      kind: 'prop',
+      zone: 'erp',
+      title: 'Replacement & ERP Reconciliation Gate',
+      subtitle: 'Verify Busy/Tally voucher before closing claim handover',
+      actionType: 'navigate',
+      targetView: 'stock-tasks'
+    }, [header]);
+
+    STATE.scene.add(g);
+  }
+
+  // ─── CANVAS TEXTURES FOR SIGNS, SCREENS & BATTERY DECALS ───────────────────
+
+  function createFloorTexture() {
+    var THREE = STATE.THREE;
+    var c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 512;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#d7dee6';
+    ctx.fillRect(0, 0, 512, 512);
+
+    // Tile grid
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.25)';
+    ctx.lineWidth = 2;
+    for (var i = 0; i <= 512; i += 64) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+    }
+
+    // Subtle concrete noise speckles
+    for (var n = 0; n < 700; n++) {
+      ctx.fillStyle = n % 2 === 0 ? 'rgba(15,23,42,0.035)' : 'rgba(255,255,255,0.09)';
+      ctx.fillRect((n * 73) % 510, (n * 137) % 510, 3, 3);
+    }
+
+    var tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 3);
+    return tex;
+  }
+
+  function getShopBrandName() {
+    var cfg = (global.BWMS && global.BWMS.config) ? global.BWMS.config : {};
+    return String(cfg.COMPANY_NAME || cfg.company_name || 'Amaron Battery Hub & Service Care').trim();
+  }
+
+  function drawShopSignCanvas(titleText) {
+    var c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 192;
+    var ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 1024, 192);
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(0, 0, 26, 192);
+    ctx.fillRect(998, 0, 26, 192);
+
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(32, 10, 960, 172);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 46px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('⚡ ' + titleText.slice(0, 38), 512, 88);
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '600 24px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif';
+    ctx.fillText('AUTHORIZED BATTERY WARRANTY • LOAD TESTING • LOANER & DISPATCH CENTER', 512, 140);
+    return c;
+  }
+
+  function createShopSignMesh() {
+    var THREE = STATE.THREE;
+    var name = getShopBrandName();
+    STATE.lastCompanyName = name;
+    var tex = new THREE.CanvasTexture(drawShopSignCanvas(name));
+    var mat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0f172a, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.4 });
+    return new THREE.Mesh(new THREE.PlaneGeometry(11.0, 0.85), mat);
+  }
+
+  function createInteriorBannerMesh() {
+    var THREE = STATE.THREE;
+    var c = document.createElement('canvas');
+    c.width = 768;
+    c.height = 160;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 768, 160);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, 144, 768, 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('LIVE WARRANTY SHOP FLOOR', 384, 70);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '600 20px -apple-system, Segoe UI, sans-serif';
+    ctx.fillText('Click any battery or rack to inspect, test, dispatch or update ERP stock', 384, 112);
+
+    var tex = new THREE.CanvasTexture(c);
+    return new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.85), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }));
+  }
+
+  function createPosterMesh(title, body, accentHex) {
+    var THREE = STATE.THREE;
+    var c = document.createElement('canvas');
+    c.width = 384;
+    c.height = 384;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 384, 384);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, 374, 374);
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(14, 14, 356, 68);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(title, 192, 56);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '600 21px -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'left';
+    String(body).split('\n').forEach(function(line, idx) {
+      ctx.fillText(line, 28, 130 + idx * 48);
+    });
+
+    var tex = new THREE.CanvasTexture(c);
+    return new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+  }
+
+  function createRackHeaderMesh(text, bgHex, w, h) {
+    var THREE = STATE.THREE;
+    var c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 96;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.fillStyle = bgHex;
+    ctx.fillRect(0, 0, 512, 16);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 256, 62);
+    var tex = new THREE.CanvasTexture(c);
+    var grp = new THREE.Group();
+    var backing = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, 0.045),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 })
+    );
+    grp.add(backing);
+    var faceMat = new THREE.MeshBasicMaterial({ map: tex });
+    var front = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.04, h - 0.03), faceMat);
+    front.position.z = 0.024;
+    grp.add(front);
+    var back = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.04, h - 0.03), faceMat);
+    back.position.z = -0.024;
+    back.rotation.y = Math.PI;
+    grp.add(back);
+    return grp;
+  }
+
+  function drawMonitorScreenCanvas(activeTicketsCount, pendingErpCount) {
+    var c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 160;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(0, 0, 256, 30);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('BWMS INTAKE DESK', 14, 20);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 24px monospace';
+    ctx.fillText('TKT: ' + activeTicketsCount, 18, 72);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillText('ERP: ' + pendingErpCount, 18, 110);
+    ctx.fillStyle = '#4ade80';
+    ctx.font = '12px monospace';
+    ctx.fillText('CLICK DESK -> + NEW TICKET', 18, 142);
+    return c;
+  }
+
+  function createMonitorScreenMesh(tCount, erpCount) {
+    var THREE = STATE.THREE;
+    var tex = new THREE.CanvasTexture(drawMonitorScreenCanvas(tCount, erpCount));
+    return new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.32), new THREE.MeshBasicMaterial({ map: tex }));
+  }
+
+  function createTesterDialMesh() {
+    var THREE = STATE.THREE;
+    var c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 120;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, 160, 120);
+    ctx.fillStyle = '#fefce8';
+    ctx.beginPath();
+    ctx.arc(80, 74, 46, Math.PI, 0);
+    ctx.fill();
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(80, 74, 38, Math.PI, Math.PI * 1.32); ctx.stroke();
+    ctx.strokeStyle = '#16a34a';
+    ctx.beginPath(); ctx.arc(80, 74, 38, Math.PI * 1.48, Math.PI * 1.92); ctx.stroke();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(80, 74); ctx.lineTo(106, 46); ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 13px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('15s LOAD TEST', 80, 108);
+    var tex = new THREE.CanvasTexture(c);
+    return new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.24), new THREE.MeshBasicMaterial({ map: tex }));
+  }
+
+  // ─── PROCEDURAL 3D BATTERY FACTORY ─────────────────────────────────────────
+
+  function detectBatteryBrandStyle(item) {
+    var txt = [item.brand, item.model, item.battery_model, item.model_name].join(' ').toLowerCase();
+    if (txt.indexOf('exide') !== -1) {
+      return { brand: 'EXIDE', bodyHex: 0xdc2626, lidHex: 0x1f2937, cssHex: '#dc2626' };
+    }
+    if (txt.indexOf('tata') !== -1) {
+      return { brand: 'TATA GREEN', bodyHex: 0x15803d, lidHex: 0x334155, cssHex: '#15803d' };
+    }
+    if (txt.indexOf('luminous') !== -1 || txt.indexOf('livguard') !== -1 || txt.indexOf('microtek') !== -1) {
+      return { brand: txt.indexOf('livguard') !== -1 ? 'LIVGUARD' : 'LUMINOUS', bodyHex: 0x1d4ed8, lidHex: 0x0f172a, cssHex: '#1d4ed8' };
+    }
+    return { brand: 'AMARON', bodyHex: 0x16a34a, lidHex: 0x1e293b, cssHex: '#16a34a' };
+  }
+
+  function detectBatteryDimensions(item) {
+    var ah = parseInt(item.capacity_ah, 10) || 0;
+    if (!ah && typeof global.findBatteryModel === 'function' && item.model) {
+      var found = global.findBatteryModel(item.model);
+      if (found && found.capacity_ah) ah = parseInt(found.capacity_ah, 10) || 0;
+    }
+    var mLower = String(item.model || '').toLowerCase();
+    var isTubular = ah >= 110 || mLower.indexOf('tt') !== -1 || mLower.indexOf('tubular') !== -1 || mLower.indexOf('inv') !== -1 || mLower.indexOf('150') !== -1 || mLower.indexOf('200') !== -1;
+    if (isTubular) {
+      return { w: 0.46, h: 0.50, d: 0.28, kind: 'tubular' };
+    }
+    if (ah >= 60 || mLower.indexOf('din') !== -1 || mLower.indexOf('65') !== -1 || mLower.indexOf('75') !== -1 || mLower.indexOf('80') !== -1) {
+      return { w: 0.44, h: 0.34, d: 0.27, kind: 'medium' };
+    }
+    return { w: 0.36, h: 0.32, d: 0.24, kind: 'compact' };
+  }
+
+  function getCachedBoxGeo(w, h, d) {
+    var key = 'b:' + w.toFixed(3) + ':' + h.toFixed(3) + ':' + d.toFixed(3);
+    if (!STATE.geoCache[key]) {
+      STATE.geoCache[key] = new STATE.THREE.BoxGeometry(w, h, d);
+    }
+    return STATE.geoCache[key];
+  }
+
+  function getCachedCylGeo(r, h) {
+    var key = 'c:' + r.toFixed(3) + ':' + h.toFixed(3);
+    if (!STATE.geoCache[key]) {
+      STATE.geoCache[key] = new STATE.THREE.CylinderGeometry(r, r, h, 10);
+    }
+    return STATE.geoCache[key];
+  }
+
+  function getBatteryLabelTexture(brandStyle, item) {
+    var statusLabel = String(item.badgeText || item.status || 'UNIT').slice(0, 14).toUpperCase();
+    var serialTxt = String(item.serial || item.id || '').slice(0, 14);
+    var modelTxt = String(item.model || 'Battery').slice(0, 18);
+    var key = [brandStyle.brand, modelTxt, serialTxt, statusLabel, item.statusColorHex || '#0284c7'].join('|');
+
+    if (STATE.texCache.has(key)) {
+      return STATE.texCache.get(key);
+    }
+    if (STATE.texCache.size > 180) {
+      STATE.texCache.forEach(function(t) { try { t.dispose(); } catch (e) {} });
+      STATE.texCache.clear();
+    }
+
+    var c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 176;
+    var ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 256, 176);
+
+    // Top Brand Header
+    ctx.fillStyle = brandStyle.cssHex;
+    ctx.fillRect(0, 0, 256, 46);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 22px -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(brandStyle.brand, 12, 31);
+
+    // Status pill right
+    ctx.fillStyle = item.statusColorHex || '#0284c7';
+    ctx.fillRect(138, 10, 108, 26);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 13px -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(statusLabel, 192, 28);
+
+    // Model + Serial
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 17px -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(modelTxt, 12, 78);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('S/N: ' + (serialTxt || 'N/A'), 12, 114);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '14px -apple-system, Segoe UI, sans-serif';
+    ctx.fillText((item.party || item.id || '').slice(0, 24), 12, 148);
+
+    var tex = new STATE.THREE.CanvasTexture(c);
+    STATE.texCache.set(key, tex);
+    return tex;
+  }
+
+  function createBatteryUnitMesh(item) {
+    var THREE = STATE.THREE;
+    var brandStyle = detectBatteryBrandStyle(item);
+    var dim = detectBatteryDimensions(item);
+    var g = new THREE.Group();
+
+    var isGhost = Boolean(item.isGhost);
+    var bodyH = dim.h * 0.84;
+    var lidH = dim.h * 0.16;
+
+    var bodyMat = isGhost
+      ? new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, roughness: 0.3 })
+      : new THREE.MeshStandardMaterial({ color: brandStyle.bodyHex, roughness: 0.45, metalness: 0.08 });
+
+    var lidMat = isGhost
+      ? new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35, roughness: 0.3 })
+      : new THREE.MeshStandardMaterial({ color: brandStyle.lidHex, roughness: 0.5, metalness: 0.12 });
+
+    var bodyMesh = new THREE.Mesh(getCachedBoxGeo(dim.w, bodyH, dim.d), bodyMat);
+    bodyMesh.position.y = bodyH / 2;
+    bodyMesh.castShadow = !isGhost;
+    bodyMesh.receiveShadow = true;
+    g.add(bodyMesh);
+
+    var lidMesh = new THREE.Mesh(getCachedBoxGeo(dim.w + 0.016, lidH, dim.d + 0.016), lidMat);
+    lidMesh.position.y = bodyH + lidH / 2;
+    lidMesh.castShadow = !isGhost;
+    g.add(lidMesh);
+
+    // Terminals (+ Red / - Black)
+    var posTerm = new THREE.Mesh(
+      getCachedCylGeo(0.018, 0.036),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.5, roughness: 0.35, transparent: isGhost, opacity: isGhost ? 0.45 : 1 })
+    );
+    posTerm.position.set(-dim.w * 0.30, dim.h + 0.018, -dim.d * 0.24);
+    g.add(posTerm);
+
+    var negTerm = new THREE.Mesh(
+      getCachedCylGeo(0.018, 0.036),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.65, roughness: 0.35, transparent: isGhost, opacity: isGhost ? 0.45 : 1 })
+    );
+    negTerm.position.set(dim.w * 0.30, dim.h + 0.018, -dim.d * 0.24);
+    g.add(negTerm);
+
+    // Front sticker decal
+    var labelTex = getBatteryLabelTexture(brandStyle, item);
+    var sticker = new THREE.Mesh(
+      new THREE.PlaneGeometry(dim.w * 0.84, bodyH * 0.72),
+      new THREE.MeshBasicMaterial({ map: labelTex, transparent: isGhost, opacity: isGhost ? 0.8 : 1 })
+    );
+    sticker.position.set(0, bodyH * 0.52, dim.d / 2 + 0.004);
+    g.add(sticker);
+
+    // Status LED Dot / ERP Lock / Ageing Ring
+    var statusColor = item.statusColorNum || 0x0284c7;
+    var led = new THREE.Mesh(
+      getCachedCylGeo(0.022, 0.016),
+      new THREE.MeshStandardMaterial({ color: statusColor, emissive: statusColor, emissiveIntensity: 0.9 })
+    );
+    led.position.set(dim.w * 0.34, dim.h + 0.008, dim.d * 0.28);
+    g.add(led);
+
+    if (item.isBlocked) {
+      var tape = new THREE.Mesh(
+        getCachedBoxGeo(dim.w + 0.024, 0.05, dim.d + 0.024),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x7f1d1d, emissiveIntensity: 0.35 })
+      );
+      tape.position.y = bodyH * 0.55;
+      g.add(tape);
+    }
+
+    if (item.hasTestLeads) {
+      var leadRed = new THREE.Mesh(
+        getCachedBoxGeo(0.025, 0.025, 0.22),
+        new THREE.MeshStandardMaterial({ color: 0xef4444 })
+      );
+      leadRed.position.set(-dim.w * 0.30, dim.h + 0.04, -dim.d * 0.35);
+      g.add(leadRed);
+      var leadBlk = new THREE.Mesh(
+        getCachedBoxGeo(0.025, 0.025, 0.22),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a })
+      );
+      leadBlk.position.set(dim.w * 0.30, dim.h + 0.04, -dim.d * 0.35);
+      g.add(leadBlk);
+    }
+
+    if (item.isOverdue || item.needsErpLock) {
+      var ringGeo = new THREE.RingGeometry(dim.w * 0.55, dim.w * 0.72, 24);
+      var ringColor = item.isOverdue ? 0xef4444 : 0xf59e0b;
+      var ring = new THREE.Mesh(
+        ringGeo,
+        new THREE.MeshBasicMaterial({ color: ringColor, side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.015;
+      g.add(ring);
+      STATE.pulseTargets.push(ring);
+    }
+
+    registerUnitPickable(g, item, [bodyMesh, lidMesh]);
+    return g;
+  }
+
+  function createOverflowCrateMesh(zoneName, hiddenCount, targetView, anchorPos) {
+    var THREE = STATE.THREE;
+    var g = new THREE.Group();
+    g.position.set(anchorPos[0], anchorPos[1], anchorPos[2]);
+
+    var crate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.34, 0.36),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65 })
+    );
+    crate.position.y = 0.17;
+    crate.castShadow = true;
+    g.add(crate);
+
+    var c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 40px -apple-system, Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('+' + hiddenCount + ' MORE', 128, 62);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '18px -apple-system, Segoe UI, sans-serif';
+    ctx.fillText('Click to view all', 128, 102);
+
+    var sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.42, 0.22),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) })
+    );
+    sign.position.set(0, 0.19, 0.184);
+    g.add(sign);
+
+    registerPropPickable(g, {
+      id: 'OVERFLOW-' + zoneName,
+      kind: 'prop',
+      zone: zoneName,
+      title: '+' + hiddenCount + ' Additional Units in ' + zoneName,
+      subtitle: 'Open full registry table to view all queued units',
+      actionType: 'navigate',
+      targetView: targetView
+    }, [crate]);
+
+    STATE.dynamicGroup.add(g);
+  }
+
+  function registerUnitPickable(group, item, highlightMeshes) {
+    group.userData = {
+      pickId: item.id,
+      pickKind: 'unit',
+      item: item,
+      highlightMeshes: highlightMeshes,
+      baseColors: highlightMeshes.map(function(m) {
+        return m.material && m.material.emissive ? m.material.emissive.getHex() : 0x000000;
+      })
+    };
+    STATE.sceneObjects.push(group);
+    highlightMeshes.forEach(function(m) { STATE.pickables.push(m); });
+  }
+
+  function registerPropPickable(group, propInfo, highlightTargets) {
+    var highlightMeshes = [];
+    (highlightTargets || []).forEach(function(target) {
+      if (!target) return;
+      if (target.isMesh) {
+        highlightMeshes.push(target);
+      } else if (typeof target.traverse === 'function') {
+        target.traverse(function(child) {
+          if (child.isMesh) highlightMeshes.push(child);
+        });
+      }
+    });
+    group.userData = {
+      pickId: propInfo.id,
+      pickKind: 'prop',
+      item: propInfo,
+      highlightMeshes: highlightMeshes,
+      baseColors: highlightMeshes.map(function(m) {
+        return m.material && m.material.emissive ? m.material.emissive.getHex() : 0x000000;
+      })
+    };
+    STATE.sceneObjects.push(group);
+    highlightMeshes.forEach(function(m) { STATE.pickables.push(m); });
+  }
+
+  // ─── DATA MAPPING (LIVE BWMS <-> 3D UNITS) ─────────────────────────────────
+
+  function getSampleShopDataset() {
+    return {
+      intake: [
+        { ticket_no: 'TKT-DEMO-101', source_type: 'CUSTOMER', customer_name: 'Rajesh Sharma', mobile: '9825011223', vehicle_number: 'GJ-05-AB-4410', battery_model: 'AAM-FL-00042B20L', original_serial_no: '004819201', date_received: '2026-11-26', status: 'RECEIVED', service_battery_issued: true, service_battery_serial: 'SB-002', remarks: 'Low cranking voltage reported' },
+        { ticket_no: 'TKT-DEMO-102', source_type: 'DEALER', dealer_name: 'Shree Ganesh Auto', customer_name: 'Mahesh Patel', mobile: '9825099881', battery_model: 'EXIDE MATRIX MTRED45L', original_serial_no: 'EX-992014', date_received: '2026-11-27', status: 'RECEIVED', remarks: 'Dealer counter drop-off' }
+      ],
+      lab: [
+        { ticket_no: 'TKT-DEMO-103', source_type: 'CUSTOMER', customer_name: 'Anita Desai', mobile: '9879123456', vehicle_number: 'GJ-05-CD-9081', battery_model: 'AAM-PR-00055D23L', original_serial_no: '008491122', date_received: '2026-11-25', status: 'TESTING', remarks: 'Testing Cell #3 drop under 15s load' },
+        { ticket_no: 'TKT-DEMO-104', source_type: 'CUSTOMER', customer_name: 'Vikram Joshi', mobile: '9898776655', battery_model: 'LUMINOUS RC18000 150Ah TT', original_serial_no: 'LUM-773120', date_received: '2026-11-24', status: 'TEST_PASSED', remarks: 'Dead cell confirmed — ready for claim' }
+      ],
+      loaners: [
+        { sb_id: 'SB-001', serial_no: 'SB-001', brand: 'Amaron', model_name: 'AAM-FL-00042B20L', capacity_ah: 35, status: 'AVAILABLE', rotation_count: 6 },
+        { sb_id: 'SB-002', serial_no: 'SB-002', brand: 'Amaron', model_name: 'AAM-PR-00055D23L', capacity_ah: 55, status: 'ASSIGNED', current_customer_name: 'Rajesh Sharma', current_ticket_no: 'TKT-DEMO-101', rotation_count: 11 },
+        { sb_id: 'SB-003', serial_no: 'SB-003', brand: 'Exide', model_name: 'Exide Ride 35R', capacity_ah: 35, status: 'AVAILABLE', rotation_count: 4 },
+        { sb_id: 'SB-004', serial_no: 'SB-004', brand: 'Tata Green', model_name: 'TG-DIN55', capacity_ah: 55, status: 'BLOCKED', block_reason: 'Weak recharge — under service', rotation_count: 9 },
+        { sb_id: 'SB-005', serial_no: 'SB-005', brand: 'Luminous', model_name: 'Luminous 150Ah Inverter', capacity_ah: 150, status: 'AVAILABLE', rotation_count: 3 }
+      ],
+      returns: [
+        { ticket_no: 'TKT-DEMO-105', source_type: 'CUSTOMER', customer_name: 'Suresh Nair', mobile: '9811223344', battery_model: 'AAM-FL-00038B20R', original_serial_no: '003819200', date_received: '2026-11-22', status: 'RETURN_CHALLAN_GENERATED', remarks: 'Sidewall physical crack (Abuse)' }
+      ],
+      staging: [
+        { claim_no: 'CLM-DEMO-201', ticket_no: 'TKT-DEMO-106', customer_name: 'Deepak Kulkarni', mobile: '9925033445', battery_model: 'AAM-PR-00055D23L', original_serial_no: '006129381', status: 'READY_FOR_COMPANY', warranty_status: 'IN_WARRANTY', claim_date: '2026-11-26' },
+        { claim_no: 'CLM-DEMO-202', ticket_no: 'TKT-DEMO-107', dealer_name: 'Patel Motors', customer_name: 'Patel Motors', battery_model: 'TATA GREEN 42B20L', original_serial_no: 'TG-448102', status: 'CLAIM_CREATED', warranty_status: 'PRO_RATA', claim_date: '2026-11-27' }
+      ],
+      transit: [
+        { claim_no: 'CLM-DEMO-203', ticket_no: 'TKT-DEMO-108', customer_name: 'Pooja Mehta', mobile: '9825101010', battery_model: 'AAM-FL-00042B20L', original_serial_no: '005118822', status: 'SENT_TO_COMPANY', company_dispatch_date: '2026-11-05', dispatch_batch_no: 'DSP-DEMO-01', warranty_status: 'IN_WARRANTY' },
+        { claim_no: 'CLM-DEMO-204', ticket_no: 'TKT-DEMO-109', customer_name: 'Kiran Rao', mobile: '9879001122', battery_model: 'EXIDE MILEAGE 65Ah', original_serial_no: 'EX-558211', status: 'SENT_TO_COMPANY', company_dispatch_date: '2026-11-23', dispatch_batch_no: 'DSP-DEMO-02', warranty_status: 'IN_WARRANTY' }
+      ],
+      erp: [
+        { claim_no: 'CLM-DEMO-205', ticket_no: 'TKT-DEMO-110', customer_name: 'Vijay Chauhan', mobile: '9825445566', battery_model: 'AAM-FL-00042B20L', original_serial_no: '004411229', replacement_model: 'AAM-FL-00042B20L', replacement_serial_no: 'REP-881204', status: 'REPLACEMENT_RECEIVED', stock_status: 'PENDING', replacement_received_date: '2026-11-27' },
+        { claim_no: 'CLM-DEMO-206', ticket_no: 'TKT-DEMO-111', customer_name: 'Gaurav Shah', mobile: '9898112233', battery_model: 'LUMINOUS 150Ah TT', original_serial_no: 'LUM-330112', replacement_model: 'LUMINOUS 150Ah TT', replacement_serial_no: 'REP-LUM-992', status: 'STOCK_UPDATED', stock_status: 'UPDATED', stock_ref_no: 'VR-2026-441', replacement_received_date: '2026-11-26' }
+      ]
+    };
+  }
+
+  function collectZoneBuckets() {
+    if (STATE.sampleMode) {
+      return getSampleShopDataset();
+    }
+    var b = global.BWMS || {};
+    var tickets = b.tickets || [];
+    var claims = b.claims || [];
+    var sbList = b.serviceBatteries || [];
+
+    var intake = tickets.filter(function(t) {
+      return String(t.status || '').toUpperCase() === 'RECEIVED';
+    });
+
+    var lab = tickets.filter(function(t) {
+      var s = String(t.status || '').toUpperCase();
+      return s === 'TESTING' || s === 'PASSED' || s === 'TEST_PASSED';
+    });
+
+    var returns = tickets.filter(function(t) {
+      var s = String(t.status || '').toUpperCase();
+      return s === 'TEST_REJECTED' || s === 'REJECTED_RETURN_PENDING' || s === 'REJECTED — RETURN PENDING' || s === 'RETURN_CHALLAN_GENERATED';
+    });
+
+    var staging = claims.filter(function(c) {
+      var s = String(c.status || '').toUpperCase();
+      return s === 'CLAIM_CREATED' || s === 'READY_FOR_COMPANY';
+    });
+
+    var transit = claims.filter(function(c) {
+      return String(c.status || '').toUpperCase() === 'SENT_TO_COMPANY';
+    });
+
+    var erp = claims.filter(function(c) {
+      var s = String(c.status || '').toUpperCase();
+      return s === 'REPLACEMENT_RECEIVED' || s === 'STOCK_UPDATED';
+    });
+
+    return {
+      intake: intake,
+      lab: lab,
+      loaners: sbList,
+      returns: returns,
+      staging: staging,
+      transit: transit,
+      erp: erp
+    };
+  }
+
+  function syncShopUnits(force) {
+    if (!STATE.initialized || !STATE.dynamicGroup) return;
+
+    // Refresh signboards if company name or counts changed
+    var compName = getShopBrandName();
+    if (STATE.signBoardMesh && compName !== STATE.lastCompanyName) {
+      STATE.lastCompanyName = compName;
+      var oldMap = STATE.signBoardMesh.material.map;
+      var newTex = new STATE.THREE.CanvasTexture(drawShopSignCanvas(compName));
+      STATE.signBoardMesh.material.map = newTex;
+      STATE.signBoardMesh.material.emissiveMap = newTex;
+      STATE.signBoardMesh.material.needsUpdate = true;
+      if (oldMap) try { oldMap.dispose(); } catch (e) {}
+    }
+
+    var buckets = collectZoneBuckets();
+    var monKey = buckets.intake.length + ':' + buckets.erp.filter(function(c) { return c.stock_status !== 'UPDATED'; }).length;
+    if (STATE.monitorScreenMesh && monKey !== STATE.lastMonitorKey) {
+      STATE.lastMonitorKey = monKey;
+      var oldMon = STATE.monitorScreenMesh.material.map;
+      STATE.monitorScreenMesh.material.map = new STATE.THREE.CanvasTexture(
+        drawMonitorScreenCanvas(buckets.intake.length, buckets.erp.filter(function(c) { return c.stock_status !== 'UPDATED'; }).length)
+      );
+      STATE.monitorScreenMesh.material.needsUpdate = true;
+      if (oldMon) try { oldMon.dispose(); } catch (e) {}
+    }
+
+    var fp = JSON.stringify({
+      sample: STATE.sampleMode,
+      i: buckets.intake.map(function(x) { return x.ticket_no + ':' + x.status; }),
+      l: buckets.lab.map(function(x) { return x.ticket_no + ':' + x.status; }),
+      s: buckets.loaners.map(function(x) { return x.sb_id + ':' + x.status + ':' + (x.is_blocked ? 1 : 0); }),
+      r: buckets.returns.map(function(x) { return x.ticket_no + ':' + x.status; }),
+      d: buckets.staging.map(function(x) { return x.claim_no + ':' + x.status; }),
+      t: buckets.transit.map(function(x) { return x.claim_no + ':' + x.status; }),
+      e: buckets.erp.map(function(x) { return x.claim_no + ':' + x.status + ':' + x.stock_status; })
+    });
+
+    if (!force && fp === STATE.lastDataFingerprint) return;
+    STATE.lastDataFingerprint = fp;
+
+    // Clear previous dynamic batteries cleanly (dispose unshared materials, keep cached geos/textures)
+    while (STATE.dynamicGroup.children.length > 0) {
+      var child = STATE.dynamicGroup.children[0];
+      STATE.dynamicGroup.remove(child);
+      if (child && typeof child.traverse === 'function') {
+        child.traverse(function(node) {
+          if (node.material) {
+            var mats = Array.isArray(node.material) ? node.material : [node.material];
+            mats.forEach(function(m) {
+              try { if (typeof m.dispose === 'function') m.dispose(); } catch (e) {}
+            });
+          }
+        });
+      }
+    }
+    STATE.sceneObjects = STATE.sceneObjects.filter(function(o) { return o.userData && o.userData.pickKind === 'prop'; });
+    STATE.pickables = [];
+    STATE.sceneObjects.forEach(function(o) {
+      (o.userData.highlightMeshes || []).forEach(function(m) { STATE.pickables.push(m); });
+    });
+    STATE.pulseTargets = [];
+
+    // 1. Place Intake Units on Rubber Drop-Off Mat (X: -3.5..-2.1, Z: +2.6..+3.8)
+    placeGridUnits(buckets.intake, {
+      origin: [-3.4, 0.03, 2.75],
+      cols: 3,
+      stepX: 0.62,
+      stepZ: 0.56,
+      maxSlots: 6,
+      overflowTarget: 'tickets',
+      zoneName: 'intake',
+      mapFn: mapTicketToUnit
+    });
+
+    // 2. Place Lab Bench Units (on bench top Y=0.965, X: -6.1..-3.9, Z: -2.55)
+    placeGridUnits(buckets.lab, {
+      origin: [-5.8, 0.965, -2.52],
+      cols: 4,
+      stepX: 0.58,
+      stepZ: 0.42,
+      maxSlots: 4,
+      overflowTarget: 'lab',
+      zoneName: 'lab',
+      mapFn: mapTicketToUnit
+    });
+
+    // 3. Place Service Loaners on 3-Tier Rack (X: -1.75..+2.15, Y: [0.27, 1.05, 1.83], Z: -4.9)
+    placeRackUnits(buckets.loaners, {
+      originX: -1.65,
+      stepX: 0.66,
+      shelfYs: [0.265, 1.045, 1.825],
+      z: -4.9,
+      colsPerShelf: 6,
+      maxSlots: 18,
+      overflowTarget: 'service-batteries',
+      zoneName: 'loaner',
+      mapFn: mapLoanerToUnit
+    });
+
+    // 4. Place Rejected Return Hold Units on 2-Tier Shelf (X: -0.85..+1.05, Y: [0.245, 0.965], Z: +3.9)
+    placeRackUnits(buckets.returns, {
+      originX: -0.78,
+      stepX: 0.54,
+      shelfYs: [0.245, 0.965],
+      z: 3.9,
+      colsPerShelf: 4,
+      maxSlots: 8,
+      overflowTarget: 'challans',
+      zoneName: 'returns',
+      mapFn: mapTicketToUnit
+    });
+
+    // 5A. Place Approved Claims on Dispatch Pallet (X: +3.8..+5.4, Y: 0.16, Z: -3.1..-2.0)
+    placeGridUnits(buckets.staging, {
+      origin: [3.95, 0.16, -3.05],
+      cols: 3,
+      stepX: 0.65,
+      stepZ: 0.58,
+      maxSlots: 6,
+      overflowTarget: 'pending-company',
+      zoneName: 'dispatch',
+      mapFn: mapClaimToUnit
+    });
+
+    // 5B. Place In-Transit Claims inside Mini-Truck Bed (X: +9.6..+10.8, Y: 0.74, Z: -1.35..+0.25)
+    placeGridUnits(buckets.transit, {
+      origin: [9.75, 0.74, -1.25],
+      cols: 2,
+      stepX: 0.72,
+      stepZ: 0.56,
+      maxSlots: 6,
+      overflowTarget: 'replacement-pending',
+      zoneName: 'transit',
+      mapFn: mapClaimToUnit
+    });
+
+    // 6. Place Replacement & ERP Gate Units on 2-Tier Gate Rack (X: +3.7..+5.6, Y: [0.265, 0.985], Z: +3.2)
+    placeRackUnits(buckets.erp, {
+      originX: 3.82,
+      stepX: 0.62,
+      shelfYs: [0.265, 0.985],
+      z: 3.2,
+      colsPerShelf: 4,
+      maxSlots: 8,
+      overflowTarget: 'stock-tasks',
+      zoneName: 'erp',
+      mapFn: mapClaimToUnit
+    });
+
+    STATE.zoneCounts = {
+      intake: buckets.intake.length,
+      lab: buckets.lab.length,
+      loaner: buckets.loaners.filter(function(s) {
+        return String(s.status || 'AVAILABLE').toUpperCase() === 'AVAILABLE' && !(s.is_blocked === true || String(s.is_blocked).toUpperCase() === 'TRUE');
+      }).length + '/' + buckets.loaners.length,
+      returns: buckets.returns.length,
+      dispatch: buckets.staging.length,
+      transit: buckets.transit.length,
+      erp: buckets.erp.length
+    };
+
+    refreshZoneLabelCounts();
+    updateStatChips(buckets);
+    applySearchHighlight();
+  }
+
+  function placeGridUnits(list, cfg) {
+    var visible = list.slice(0, cfg.maxSlots);
+    visible.forEach(function(raw, idx) {
+      var unitData = cfg.mapFn(raw, cfg.zoneName);
+      var mesh = createBatteryUnitMesh(unitData);
+      var col = idx % cfg.cols;
+      var row = Math.floor(idx / cfg.cols);
+      var px = cfg.origin[0] + col * cfg.stepX;
+      var pz = cfg.origin[2] + row * cfg.stepZ;
+      mesh.position.set(px, cfg.origin[1], pz);
+      unitData.worldPos = [px, cfg.origin[1] + 0.25, pz];
+      STATE.dynamicGroup.add(mesh);
+    });
+    if (list.length > cfg.maxSlots) {
+      createOverflowCrateMesh(cfg.zoneName, list.length - cfg.maxSlots, cfg.overflowTarget, [
+        cfg.origin[0] + (cfg.cols - 1) * cfg.stepX,
+        cfg.origin[1],
+        cfg.origin[2] + Math.ceil(cfg.maxSlots / cfg.cols) * cfg.stepZ
+      ]);
+    }
+  }
+
+  function placeRackUnits(list, cfg) {
+    var visible = list.slice(0, cfg.maxSlots);
+    visible.forEach(function(raw, idx) {
+      var shelfIdx = Math.floor(idx / cfg.colsPerShelf);
+      var colIdx = idx % cfg.colsPerShelf;
+      var y = cfg.shelfYs[Math.min(shelfIdx, cfg.shelfYs.length - 1)];
+      var px = cfg.originX + colIdx * cfg.stepX;
+      var unitData = cfg.mapFn(raw, cfg.zoneName);
+      var mesh = createBatteryUnitMesh(unitData);
+      mesh.position.set(px, y, cfg.z);
+      unitData.worldPos = [px, y + 0.25, cfg.z];
+      STATE.dynamicGroup.add(mesh);
+    });
+    if (list.length > cfg.maxSlots) {
+      createOverflowCrateMesh(cfg.zoneName, list.length - cfg.maxSlots, cfg.overflowTarget, [
+        cfg.originX + cfg.colsPerShelf * cfg.stepX * 0.85,
+        cfg.shelfYs[0],
+        cfg.z + 0.72
+      ]);
+    }
+  }
+
+  function mapTicketToUnit(t, zone) {
+    var s = String(t.status || '').toUpperCase();
+    var colorHex = '#0284c7';
+    var colorNum = 0x0284c7;
+    var badge = s;
+
+    if (s === 'TESTING') {
+      colorHex = '#d97706'; colorNum = 0xf59e0b; badge = 'TESTING';
+    } else if (s === 'PASSED' || s === 'TEST_PASSED') {
+      colorHex = '#16a34a'; colorNum = 0x22c55e; badge = 'TEST PASS';
+    } else if (s.indexOf('REJECT') !== -1 || s.indexOf('RETURN') !== -1) {
+      colorHex = '#dc2626'; colorNum = 0xef4444; badge = 'REJECTED';
+    } else {
+      badge = 'INTAKE';
+    }
+
+    var party = (t.source_type === 'DEALER' ? (t.dealer_name || t.customer_name) : t.customer_name) || 'Customer';
+    return {
+      id: t.ticket_no,
+      kind: 'ticket',
+      zone: zone,
+      isSample: STATE.sampleMode,
+      serial: t.original_serial_no || '',
+      model: t.battery_model || '',
+      party: party,
+      status: t.status || 'RECEIVED',
+      badgeText: badge,
+      statusColorHex: colorHex,
+      statusColorNum: colorNum,
+      hasTestLeads: s === 'TESTING',
+      raw: t,
+      searchBlob: [t.ticket_no, t.original_serial_no, t.battery_model, t.customer_name, t.dealer_name, t.mobile, t.vehicle_number, t.service_battery_serial].join(' ').toLowerCase()
+    };
+  }
+
+  function mapClaimToUnit(c, zone) {
+    var s = String(c.status || '').toUpperCase();
+    var days = (typeof global.calcDaysElapsed === 'function' && c.company_dispatch_date) ? global.calcDaysElapsed(c.company_dispatch_date) : 0;
+    var isOverdue = (s === 'SENT_TO_COMPANY' && days > 15);
+    var needsErpLock = (s === 'REPLACEMENT_RECEIVED' && c.stock_status !== 'UPDATED');
+
+    var colorHex = '#7c3aed';
+    var colorNum = 0x8b5cf6;
+    var badge = 'CLAIM';
+
+    if (s === 'SENT_TO_COMPANY') {
+      colorHex = isOverdue ? '#dc2626' : '#ea580c';
+      colorNum = isOverdue ? 0xef4444 : 0xf97316;
+      badge = isOverdue ? ('DUE ' + days + 'D') : 'IN TRANSIT';
+    } else if (needsErpLock) {
+      colorHex = '#d97706'; colorNum = 0xf59e0b; badge = 'ERP PENDING';
+    } else if (s === 'STOCK_UPDATED' || (s === 'REPLACEMENT_RECEIVED' && c.stock_status === 'UPDATED')) {
+      colorHex = '#16a34a'; colorNum = 0x22c55e; badge = 'HANDOVER OK';
+    } else {
+      badge = 'DISPATCH RDY';
+    }
+
+    return {
+      id: c.claim_no,
+      kind: 'claim',
+      zone: zone,
+      isSample: STATE.sampleMode,
+      serial: c.replacement_serial_no || c.original_serial_no || '',
+      model: c.replacement_model || c.battery_model || '',
+      party: c.customer_name || c.dealer_name || 'Customer',
+      status: c.status || '',
+      badgeText: badge,
+      statusColorHex: colorHex,
+      statusColorNum: colorNum,
+      isOverdue: isOverdue,
+      needsErpLock: needsErpLock,
+      daysElapsed: days,
+      raw: c,
+      searchBlob: [c.claim_no, c.ticket_no, c.original_serial_no, c.replacement_serial_no, c.battery_model, c.replacement_model, c.customer_name, c.dealer_name, c.dispatch_batch_no].join(' ').toLowerCase()
+    };
+  }
+
+  function mapLoanerToUnit(sb, zone) {
+    var st = String(sb.status || 'AVAILABLE').toUpperCase();
+    var blocked = (sb.is_blocked === true || String(sb.is_blocked).toUpperCase() === 'TRUE' || st === 'BLOCKED');
+    var assigned = !blocked && st === 'ASSIGNED';
+
+    var colorHex = blocked ? '#dc2626' : (assigned ? '#0284c7' : '#16a34a');
+    var colorNum = blocked ? 0xef4444 : (assigned ? 0x38bdf8 : 0x22c55e);
+    var badge = blocked ? 'BLOCKED' : (assigned ? 'OUT / LOANED' : 'AVAILABLE');
+
+    return {
+      id: sb.sb_id || sb.serial_no,
+      kind: 'loaner',
+      zone: zone,
+      isSample: STATE.sampleMode,
+      serial: sb.serial_no || '',
+      brand: sb.brand || 'Amaron',
+      model: sb.model_name || 'Service Battery',
+      capacity_ah: sb.capacity_ah,
+      party: assigned ? ('Out: ' + (sb.current_customer_name || sb.current_ticket_no || 'Customer')) : (blocked ? (sb.block_reason || 'Blocked') : 'Ready in Pool'),
+      status: blocked ? 'BLOCKED' : st,
+      badgeText: badge,
+      statusColorHex: colorHex,
+      statusColorNum: colorNum,
+      isGhost: assigned,
+      isBlocked: blocked,
+      raw: sb,
+      searchBlob: [sb.sb_id, sb.serial_no, sb.brand, sb.model_name, sb.current_customer_name, sb.current_ticket_no].join(' ').toLowerCase()
+    };
+  }
+
+  // ─── RAYCASTING, CAMERA FLY-TO & RENDER LOOP ───────────────────────────────
+
+  function bindSceneInteractions() {
+    var dom = STATE.renderer.domElement;
+    dom.addEventListener('pointermove', onCanvasPointerMove);
+    dom.addEventListener('pointerleave', function() {
+      STATE.isPointerInside = false;
+      setHoveredObject(null);
+    });
+    dom.addEventListener('pointerdown', function(e) {
+      STATE.pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+    dom.addEventListener('pointerup', onCanvasPointerUp);
+  }
+
+  function updateNormalizedPointer(e) {
+    var rect = STATE.renderer.domElement.getBoundingClientRect();
+    STATE.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    STATE.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    return { rect: rect, clientX: e.clientX, clientY: e.clientY };
+  }
+
+  function findInteractiveRoot(obj) {
+    var cur = obj;
+    while (cur) {
+      if (cur.userData && cur.userData.pickId) return cur;
+      cur = cur.parent;
+    }
+    return null;
+  }
+
+  function onCanvasPointerMove(e) {
+    STATE.isPointerInside = true;
+    var coords = updateNormalizedPointer(e);
+    if (!STATE.raycaster || !STATE.camera) return;
+
+    STATE.raycaster.setFromCamera(STATE.pointer, STATE.camera);
+    var hits = STATE.raycaster.intersectObjects(STATE.pickables, false);
+    if (hits.length > 0) {
+      var root = findInteractiveRoot(hits[0].object);
+      setHoveredObject(root, coords.clientX, coords.clientY);
+      STATE.renderer.domElement.style.cursor = 'pointer';
+    } else {
+      setHoveredObject(null);
+      STATE.renderer.domElement.style.cursor = 'grab';
+    }
+  }
+
+  function onCanvasPointerUp(e) {
+    if (!STATE.pointerDownPos) return;
+    var dx = e.clientX - STATE.pointerDownPos.x;
+    var dy = e.clientY - STATE.pointerDownPos.y;
+    STATE.pointerDownPos = null;
+    if (Math.hypot(dx, dy) > 6) return; // Was an orbit/pan drag
+
+    updateNormalizedPointer(e);
+    STATE.raycaster.setFromCamera(STATE.pointer, STATE.camera);
+    var hits = STATE.raycaster.intersectObjects(STATE.pickables, false);
+    if (hits.length === 0) {
+      closeShop3dInspector();
+      return;
+    }
+
+    var root = findInteractiveRoot(hits[0].object);
+    if (!root || !root.userData) return;
+    handleSceneSelection(root.userData.item);
+  }
+
+  function setHoveredObject(root, clientX, clientY) {
+    var newId = (root && root.userData) ? root.userData.pickId : null;
+    if (STATE.hoverId !== newId) {
+      STATE.hoverId = newId;
+      refreshEmissiveStates();
+    }
+    if (root && root.userData && root.userData.item && clientX !== undefined) {
+      showTooltip(root.userData.item, clientX, clientY);
+    } else {
+      hideTooltip();
+    }
+  }
+
+  function refreshEmissiveStates() {
+    STATE.sceneObjects.forEach(function(group) {
+      var ud = group.userData;
+      if (!ud || !ud.highlightMeshes) return;
+      var id = ud.pickId;
+      var isSel = (id === STATE.selectedId);
+      var isHi = (id === STATE.highlightedId);
+      var isHover = (id === STATE.hoverId);
+
+      ud.highlightMeshes.forEach(function(m, idx) {
+        if (!m.material || !m.material.emissive) return;
+        if (isSel || isHi) {
+          m.material.emissive.setHex(0x0284c7);
+          m.material.emissiveIntensity = 0.55;
+        } else if (isHover) {
+          m.material.emissive.setHex(0x38bdf8);
+          m.material.emissiveIntensity = 0.3;
+        } else {
+          m.material.emissive.setHex(ud.baseColors[idx] || 0x000000);
+          m.material.emissiveIntensity = 0;
+        }
+      });
+    });
+  }
+
+  function handleSceneSelection(item) {
+    if (!item) return;
+    if (item.kind === 'prop') {
+      if (item.actionType === 'intake' && !STATE.sampleMode && typeof global.openIntakeModal === 'function') {
+        global.openIntakeModal();
+        return;
+      }
+      if (item.actionType === 'dispatch' && !STATE.sampleMode && typeof global.navigateTo === 'function') {
+        global.navigateTo('pending-company');
+        return;
+      }
+      STATE.selectedId = item.id;
+      refreshEmissiveStates();
+      renderInspectorDrawer(item);
+      return;
+    }
+
+    STATE.selectedId = item.id;
+    refreshEmissiveStates();
+    if (item.worldPos) {
+      flyCameraToPoint(item.worldPos, item.zone);
+    }
+    renderInspectorDrawer(item);
+  }
+
+  function flyToPreset(presetKey) {
+    var p = SHOP_CFG.cameraPresets[presetKey];
+    if (!p || !STATE.camera || !STATE.controls) return;
+    STATE.activePreset = presetKey;
+    updateCameraPresetButtons();
+    STATE.cameraAnim = {
+      startPos: STATE.camera.position.clone(),
+      endPos: new STATE.THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]),
+      startTarget: STATE.controls.target.clone(),
+      endTarget: new STATE.THREE.Vector3(p.target[0], p.target[1], p.target[2]),
+      progress: 0
+    };
+  }
+
+  function flyCameraToPoint(worldPos, zoneKey) {
+    if (!STATE.camera || !STATE.controls || !STATE.THREE) return;
+    var THREE = STATE.THREE;
+    var target = new THREE.Vector3(worldPos[0], worldPos[1], worldPos[2]);
+    var offset = new THREE.Vector3(1.45, 1.65, 2.55);
+    if (zoneKey === 'transit') offset.set(2.4, 2.1, 2.4);
+    else if (zoneKey === 'lab') offset.set(2.3, 1.6, 2.0);
+    else if (zoneKey === 'intake') offset.set(1.5, 1.75, 2.45);
+    var endPos = target.clone().add(offset);
+
+    STATE.cameraAnim = {
+      startPos: STATE.camera.position.clone(),
+      endPos: endPos,
+      startTarget: STATE.controls.target.clone(),
+      endTarget: target,
+      progress: 0
+    };
+  }
+
+  function resumeRenderLoop() {
+    if (STATE.rafId) return;
+    var loop = function() {
+      if (!global.BWMS || global.BWMS.activeView !== 'shop-3d') {
+        STATE.rafId = null;
+        return;
+      }
+      STATE.rafId = requestAnimationFrame(loop);
+      tickScene();
+    };
+    STATE.rafId = requestAnimationFrame(loop);
+  }
+
+  function tickScene() {
+    if (!STATE.renderer || !STATE.scene || !STATE.camera) return;
+
+    if (STATE.cameraAnim) {
+      STATE.cameraAnim.progress = Math.min(1, STATE.cameraAnim.progress + 0.055);
+      var t = 1 - Math.pow(1 - STATE.cameraAnim.progress, 3);
+      STATE.camera.position.lerpVectors(STATE.cameraAnim.startPos, STATE.cameraAnim.endPos, t);
+      STATE.controls.target.lerpVectors(STATE.cameraAnim.startTarget, STATE.cameraAnim.endTarget, t);
+      if (STATE.cameraAnim.progress >= 1) {
+        STATE.cameraAnim = null;
+      }
+    }
+
+    if (STATE.pulseTargets.length > 0) {
+      var elapsed = (Date.now() - STATE.clockStart) * 0.004;
+      var s = 1 + Math.sin(elapsed) * 0.14;
+      STATE.pulseTargets.forEach(function(ring) {
+        ring.scale.set(s, s, 1);
+      });
+    }
+
+    if (STATE.controls) STATE.controls.update();
+    STATE.renderer.render(STATE.scene, STATE.camera);
+    projectZoneLabels();
+  }
+
+  // ─── FLOATING 2D ZONE LABELS ───────────────────────────────────────────────
+
+  function createZoneLabelElements() {
+    var layer = document.getElementById('shop3d-labels-layer');
+    if (!layer) return;
+    layer.innerHTML = '';
+    STATE.labelElements = {};
+
+    SHOP_CFG.zones.forEach(function(z) {
+      var el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'shop3d-zone-pin';
+      el.style.setProperty('--pin-color', z.badgeColor);
+      el.innerHTML = '<span class="pin-dot"></span><span class="pin-title">' + z.title + '</span><span class="pin-count" id="pin-count-' + z.id + '">0</span>';
+      el.onclick = function() { flyToPreset(z.preset); };
+      layer.appendChild(el);
+      STATE.labelElements[z.id] = el;
+    });
+    refreshZoneLabelCounts();
+  }
+
+  function refreshZoneLabelCounts() {
+    SHOP_CFG.zones.forEach(function(z) {
+      var cntEl = document.getElementById('pin-count-' + z.id);
+      if (cntEl) {
+        var val = STATE.zoneCounts[z.id];
+        cntEl.textContent = (val !== undefined) ? String(val) : '0';
+      }
+    });
+  }
+
+  function projectZoneLabels() {
+    var layer = document.getElementById('shop3d-labels-layer');
+    if (!layer) return;
+    layer.style.display = STATE.showLabels ? 'block' : 'none';
+    if (!STATE.showLabels || !STATE.camera || !STATE.THREE) return;
+
+    var host = document.getElementById('shop3d-canvas-host');
+    if (!host) return;
+    var w = host.clientWidth;
+    var h = host.clientHeight;
+    var v = new STATE.THREE.Vector3();
+
+    SHOP_CFG.zones.forEach(function(z) {
+      var el = STATE.labelElements[z.id];
+      if (!el) return;
+      v.set(z.anchor[0], z.anchor[1], z.anchor[2]);
+      v.project(STATE.camera);
+      if (v.z > 1 || v.z < -1) {
+        el.style.display = 'none';
+        return;
+      }
+      var x = (v.x * 0.5 + 0.5) * w;
+      var y = (-v.y * 0.5 + 0.5) * h;
+      if (x < 24 || x > w - 24 || y < 24 || y > h - 24) {
+        el.style.display = 'none';
+        return;
+      }
+      el.style.display = 'inline-flex';
+      el.style.transform = 'translate(-50%, -50%) translate3d(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px, 0)';
+    });
+  }
+
+  // ─── LIGHTING, SEARCH, TOOLTIP & INSPECTOR DRAWER ──────────────────────────
+
+  function applyThemeLighting(mode) {
+    STATE.theme = mode;
+    if (!STATE.scene || !STATE.lights.sun) return;
+    var isNight = (mode === 'night');
+    var bgHex = isNight ? 0x0f172a : 0xdbeafe;
+    STATE.scene.background.setHex(bgHex);
+    STATE.scene.fog.color.setHex(bgHex);
+    STATE.lights.hemi.intensity = isNight ? 0.42 : 0.95;
+    STATE.lights.sun.intensity = isNight ? 0.35 : 1.6;
+    STATE.lights.benchSpot.intensity = isNight ? 2.2 : 1.35;
+    STATE.lights.counterLight.intensity = isNight ? 1.8 : 1.0;
+    STATE.lights.rackLight.intensity = isNight ? 1.6 : 1.0;
+    updateToolbarUI();
+  }
+
+  function applySearchHighlight() {
+    var q = String(STATE.searchQuery || '').toLowerCase().trim();
+    var statusEl = document.getElementById('shop3d-search-status');
+    STATE.highlightedId = null;
+
+    if (!q) {
+      if (statusEl) statusEl.textContent = '';
+      refreshEmissiveStates();
+      return;
+    }
+
+    var matches = [];
+    STATE.sceneObjects.forEach(function(o) {
+      var ud = o.userData;
+      if (ud && ud.pickKind === 'unit' && ud.item && ud.item.searchBlob && ud.item.searchBlob.indexOf(q) !== -1) {
+        matches.push(ud.item);
+      }
+    });
+
+    if (matches.length > 0) {
+      var first = matches[0];
+      STATE.highlightedId = first.id;
+      STATE.selectedId = first.id;
+      if (first.worldPos) flyCameraToPoint(first.worldPos, first.zone);
+      renderInspectorDrawer(first);
+      if (statusEl) statusEl.textContent = matches.length + ' match' + (matches.length > 1 ? 'es' : '');
+    } else {
+      if (statusEl) statusEl.textContent = 'No match on floor';
+    }
+    refreshEmissiveStates();
+  }
+
+  function showTooltip(item, clientX, clientY) {
+    var tip = document.getElementById('shop3d-tooltip');
+    var stage = document.querySelector('.shop3d-stage');
+    if (!tip || !stage) return;
+    var rect = stage.getBoundingClientRect();
+    var esc = typeof global.escapeHtml === 'function' ? global.escapeHtml : function(s) { return String(s || ''); };
+
+    if (item.kind === 'prop') {
+      tip.innerHTML =
+        '<div class="tip-title">' + esc(item.title) + '</div>' +
+        '<div class="tip-sub">' + esc(item.subtitle) + '</div>';
+    } else {
+      tip.innerHTML =
+        '<div class="tip-top"><span class="tip-id">' + esc(item.id) + '</span><span class="tip-badge" style="background:' + (item.statusColorHex || '#0284c7') + ';">' + esc(item.badgeText) + '</span></div>' +
+        '<div class="tip-model">' + esc(item.model) + '</div>' +
+        '<div class="tip-sub">S/N: <strong>' + esc(item.serial || '-') + '</strong> • ' + esc(item.party) + '</div>';
+    }
+
+    var left = Math.min(rect.width - 230, Math.max(12, clientX - rect.left + 14));
+    var top = Math.min(rect.height - 96, Math.max(12, clientY - rect.top + 14));
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+    tip.style.display = 'block';
+  }
+
+  function hideTooltip() {
+    var tip = document.getElementById('shop3d-tooltip');
+    if (tip) tip.style.display = 'none';
+  }
+
+  function renderInspectorDrawer(item) {
+    var drawer = document.getElementById('shop3d-inspector');
+    var body = document.getElementById('shop3d-inspector-body');
+    if (!drawer || !body || !item) return;
+
+    var esc = typeof global.escapeHtml === 'function' ? global.escapeHtml : function(s) { return String(s || ''); };
+    var fmtDate = typeof global.formatDate === 'function' ? global.formatDate : function(s) { return s || '-'; };
+
+    var html = '';
+    if (item.kind === 'prop') {
+      html +=
+        '<div class="insp-head">' +
+        '  <div><div class="insp-eyebrow">WORKSHOP BAY</div><h3 class="insp-title">' + esc(item.title) + '</h3></div>' +
+        '  <button type="button" class="insp-close" id="shop3d-insp-close-btn">×</button>' +
+        '</div>' +
+        '<p class="insp-desc">' + esc(item.subtitle) + '</p>' +
+        '<div class="insp-actions" id="shop3d-insp-actions"></div>';
+      body.innerHTML = html;
+      var closeBtnProp = document.getElementById('shop3d-insp-close-btn');
+      if (closeBtnProp) closeBtnProp.onclick = closeShop3dInspector;
+      var actWrapProp = document.getElementById('shop3d-insp-actions');
+      if (actWrapProp) {
+        if (item.targetView) {
+          addInspectorBtn(actWrapProp, 'Open Full Module →', 'btn btn-primary btn-sm', function() {
+            if (typeof global.navigateTo === 'function') global.navigateTo(item.targetView);
+          });
+        }
+        if (!STATE.sampleMode && item.zone === 'loaner' && typeof global.openAddServiceBatteryModal === 'function') {
+          addInspectorBtn(actWrapProp, '+ Add Service Battery', 'btn btn-secondary btn-sm', function() {
+            global.openAddServiceBatteryModal();
+          });
+        }
+      }
+      drawer.classList.add('open');
+      return;
+    }
+
+    var raw = item.raw || {};
+    html +=
+      '<div class="insp-head">' +
+      '  <div>' +
+      '    <div class="insp-eyebrow">' + esc(item.kind.toUpperCase()) + (item.isSample ? ' • SAMPLE PREVIEW' : '') + '</div>' +
+      '    <h3 class="insp-title">' + esc(item.id) + '</h3>' +
+      '  </div>' +
+      '  <button type="button" class="insp-close" id="shop3d-insp-close-btn">×</button>' +
+      '</div>' +
+      '<div class="insp-pill-row">' +
+      '  <span class="insp-status-pill" style="background:' + (item.statusColorHex || '#0284c7') + ';">' + esc(item.badgeText) + '</span>' +
+      (item.isOverdue ? '<span class="insp-status-pill" style="background:#991b1b;">⚠️ Overdue ' + item.daysElapsed + 'd</span>' : '') +
+      '</div>';
+
+    html += '<div class="insp-grid">';
+    html += inspField('Battery Model', item.model || '-');
+    html += inspField('Serial Number', item.serial || '-', true);
+    html += inspField('Party / Customer', item.party || '-');
+
+    if (item.kind === 'ticket') {
+      html += inspField('Date Received', fmtDate(raw.date_received));
+      if (raw.mobile) html += inspField('Mobile', raw.mobile);
+      if (raw.vehicle_number) html += inspField('Vehicle', raw.vehicle_number);
+      if (raw.service_battery_issued) html += inspField('Loaner Issued', raw.service_battery_serial || 'Yes', true);
+      if (raw.remarks) html += inspField('Remarks', raw.remarks);
+    } else if (item.kind === 'claim') {
+      html += inspField('Linked Ticket', raw.ticket_no || '-');
+      html += inspField('Warranty Status', raw.warranty_status || '-');
+      if (raw.original_serial_no && raw.replacement_serial_no) {
+        html += inspField('Original Serial', raw.original_serial_no, true);
+      }
+      if (raw.dispatch_batch_no) html += inspField('Dispatch Batch', raw.dispatch_batch_no, true);
+      if (raw.company_dispatch_date) html += inspField('Sent Date', fmtDate(raw.company_dispatch_date));
+      if (raw.stock_status) html += inspField('ERP Stock Status', raw.stock_status);
+      if (raw.stock_ref_no) html += inspField('ERP Voucher Ref', raw.stock_ref_no, true);
+    } else if (item.kind === 'loaner') {
+      html += inspField('Brand / Capacity', (raw.brand || 'Amaron') + (raw.capacity_ah ? ' (' + raw.capacity_ah + 'Ah)' : ''));
+      html += inspField('Total Rotations', String(raw.rotation_count || 0));
+      if (raw.current_ticket_no) html += inspField('Assigned Ticket', raw.current_ticket_no, true);
+      if (raw.block_reason) html += inspField('Block Reason', raw.block_reason);
+    }
+    html += '</div>';
+
+    if (item.isSample) {
+      html += '<div class="insp-sample-note">Sample Shop Preview is read-only. Switch to <strong>Live Data</strong> in the top bar to perform real actions on Firestore records.</div>';
+    } else {
+      html += '<div class="insp-actions" id="shop3d-insp-actions"></div>';
+    }
+
+    body.innerHTML = html;
+    var closeBtnUnit = document.getElementById('shop3d-insp-close-btn');
+    if (closeBtnUnit) closeBtnUnit.onclick = closeShop3dInspector;
+
+    var actWrap = document.getElementById('shop3d-insp-actions');
+    if (actWrap && !item.isSample) {
+      if (item.kind === 'ticket') {
+        var ts = String(raw.status || '').toUpperCase();
+        if (ts === 'RECEIVED' || ts === 'TESTING') {
+          addInspectorBtn(actWrap, '🔬 Run Lab Test', 'btn btn-primary btn-sm', function() {
+            global.openTestModal(raw.ticket_no, raw.battery_model || '', raw.original_serial_no || '');
+          });
+        } else if (ts === 'PASSED' || ts === 'TEST_PASSED') {
+          addInspectorBtn(actWrap, '📝 Create Claim', 'btn btn-success btn-sm', function() {
+            global.openClaimModal(raw.ticket_no);
+          });
+        } else if (ts.indexOf('REJECT') !== -1 || ts.indexOf('RETURN') !== -1) {
+          var retCh = (global.BWMS && global.BWMS.challans || []).find(function(ch) {
+            return ch.ticket_no === raw.ticket_no && ch.challan_type !== 'COMPANY_DISPATCH';
+          });
+          if (!retCh) {
+            addInspectorBtn(actWrap, '📄 Create Return Challan', 'btn btn-danger btn-sm', function() {
+              global.createReturnChallan(raw.ticket_no);
+            });
+          } else {
+            addInspectorBtn(actWrap, '🖨️ Print Challan', 'btn btn-secondary btn-sm', function() {
+              global.printReturnChallan(retCh.challan_no);
+            });
+            if (retCh.status !== 'ACKNOWLEDGED') {
+              addInspectorBtn(actWrap, '🤝 Handover Battery', 'btn btn-danger btn-sm', function() {
+                global.openMarkReturnedModal(retCh.challan_no);
+              });
+            }
+          }
+        }
+        addInspectorBtn(actWrap, '🖨️ Intake Slip', 'btn btn-secondary btn-sm', function() {
+          global.printIntakeSlip(raw.ticket_no);
+        });
+        addInspectorBtn(actWrap, '👁️ Timeline', 'btn btn-secondary btn-sm', function() {
+          global.showTimeline(raw.ticket_no);
+        });
+      } else if (item.kind === 'claim') {
+        var cs = String(raw.status || '').toUpperCase();
+        if (cs === 'CLAIM_CREATED' || cs === 'READY_FOR_COMPANY') {
+          addInspectorBtn(actWrap, '🚚 Dispatch Batch', 'btn btn-warning btn-sm', function() {
+            global.navigateTo('pending-company');
+          });
+          addInspectorBtn(actWrap, '📥 Settle Replacement', 'btn btn-primary btn-sm', function() {
+            global.openReplacementModal(raw.claim_no, raw.battery_model || '', raw.original_serial_no || '');
+          });
+        } else if (cs === 'SENT_TO_COMPANY') {
+          addInspectorBtn(actWrap, '📥 Receive Replacement', 'btn btn-success btn-sm', function() {
+            global.openReplacementModal(raw.claim_no, raw.battery_model || '', raw.original_serial_no || '', 'COMPANY_END');
+          });
+        } else if (cs === 'REPLACEMENT_RECEIVED' && raw.stock_status !== 'UPDATED') {
+          addInspectorBtn(actWrap, '✍️ Certify ERP Stock', 'btn btn-primary btn-sm', function() {
+            global.openStockModal(raw.claim_no);
+          });
+        } else if (cs === 'STOCK_UPDATED' || (cs === 'REPLACEMENT_RECEIVED' && raw.stock_status === 'UPDATED')) {
+          addInspectorBtn(actWrap, '🤝 Handover & Close', 'btn btn-success btn-sm', function() {
+            global.openCloseClaimModal(raw.claim_no);
+          });
+        }
+        addInspectorBtn(actWrap, '🖨️ Claim Form', 'btn btn-secondary btn-sm', function() {
+          global.printClaimForm(raw.claim_no);
+        });
+        addInspectorBtn(actWrap, '👁️ Timeline', 'btn btn-secondary btn-sm', function() {
+          global.showTimeline(raw.claim_no);
+        });
+      } else if (item.kind === 'loaner') {
+        var sbKey = raw.sb_id || raw.serial_no;
+        if (item.status === 'AVAILABLE') {
+          addInspectorBtn(actWrap, '🔋 Assign to Customer', 'btn btn-primary btn-sm', function() {
+            global.openAssignServiceBatteryModal(sbKey);
+          });
+          addInspectorBtn(actWrap, '⛔ Block Unit', 'btn btn-danger btn-sm', function() {
+            global.openBlockServiceBatteryModal(sbKey, true);
+          });
+        } else if (item.status === 'ASSIGNED') {
+          addInspectorBtn(actWrap, '↩️ Mark Returned', 'btn btn-success btn-sm', function() {
+            global.openReturnServiceBatteryModal(sbKey, raw.current_ticket_no || '');
+          });
+        } else if (item.status === 'BLOCKED') {
+          addInspectorBtn(actWrap, '✅ Unblock to Pool', 'btn btn-success btn-sm', function() {
+            global.openBlockServiceBatteryModal(sbKey, false);
+          });
+        }
+        addInspectorBtn(actWrap, 'Open Pool View', 'btn btn-secondary btn-sm', function() {
+          global.navigateTo('service-batteries');
+        });
+      }
+    }
+
+    drawer.classList.add('open');
+  }
+
+  function addInspectorBtn(parent, label, cls, onClick) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls;
+    b.textContent = label;
+    b.onclick = onClick;
+    parent.appendChild(b);
+  }
+
+  function inspField(label, val, mono) {
+    var esc = typeof global.escapeHtml === 'function' ? global.escapeHtml : function(s) { return String(s || ''); };
+    return '<div class="insp-field"><div class="insp-flabel">' + esc(label) + '</div><div class="insp-fval' + (mono ? ' mono' : '') + '">' + esc(val) + '</div></div>';
+  }
+
+  function closeShop3dInspector() {
+    var drawer = document.getElementById('shop3d-inspector');
+    if (drawer) drawer.classList.remove('open');
+    STATE.selectedId = null;
+    refreshEmissiveStates();
+  }
+
+  // ─── HUD & FALLBACK HELPERS ────────────────────────────────────────────────
+
+  function updateStatChips(bucketsOpt) {
+    var b = bucketsOpt || collectZoneBuckets();
+    var erpPending = b.erp.filter(function(c) { return c.stock_status !== 'UPDATED'; }).length;
+    var sbReady = b.loaners.filter(function(s) {
+      return String(s.status || 'AVAILABLE').toUpperCase() === 'AVAILABLE' && !(s.is_blocked === true || String(s.is_blocked).toUpperCase() === 'TRUE');
+    }).length;
+
+    setText('shop3d-stat-intake', b.intake.length);
+    setText('shop3d-stat-lab', b.lab.length);
+    setText('shop3d-stat-dispatch', b.staging.length);
+    setText('shop3d-stat-transit', b.transit.length);
+    setText('shop3d-stat-erp', erpPending);
+    setText('shop3d-stat-loaners', sbReady + '/' + b.loaners.length);
+  }
+
+  function updateToolbarUI() {
+    var themeBtn = document.getElementById('shop3d-btn-theme');
+    if (themeBtn) themeBtn.textContent = (STATE.theme === 'night') ? '☀️ Daylight' : '🌙 Workshop';
+    var lblBtn = document.getElementById('shop3d-btn-labels');
+    if (lblBtn) lblBtn.classList.toggle('active', STATE.showLabels);
+    var sampleBtn = document.getElementById('shop3d-btn-sample');
+    if (sampleBtn) {
+      sampleBtn.classList.toggle('active', STATE.sampleMode);
+      sampleBtn.textContent = STATE.sampleMode ? '🔴 Live Data' : '🧪 Sample Shop';
+    }
+    var sampleBanner = document.getElementById('shop3d-sample-banner');
+    if (sampleBanner) sampleBanner.style.display = STATE.sampleMode ? 'flex' : 'none';
+    updateCameraPresetButtons();
+  }
+
+  function updateCameraPresetButtons() {
+    var btns = document.querySelectorAll('.shop3d-preset-btn');
+    btns.forEach(function(btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-preset') === STATE.activePreset);
+    });
+  }
+
+  function setLoadingBanner(show, msg) {
+    var el = document.getElementById('shop3d-loading-banner');
+    if (!el) return;
+    el.style.display = show ? 'flex' : 'none';
+    if (msg) {
+      var span = el.querySelector('span');
+      if (span) span.textContent = msg;
+    }
+  }
+
+  function setFallbackVisible(show) {
+    var el = document.getElementById('shop3d-fallback-panel');
+    if (el) el.style.display = show ? 'flex' : 'none';
+  }
+
+  function renderFallbackSummary(reason) {
+    var el = document.getElementById('shop3d-fallback-panel');
+    if (!el) return;
+    var b = collectZoneBuckets();
+    el.innerHTML =
+      '<div class="shop3d-fallback-card">' +
+      '  <h3>🏪 3D Shop Floor Summary</h3>' +
+      '  <p>' + reason + '</p>' +
+      '  <div class="shop3d-fallback-grid">' +
+      '    <button class="btn btn-secondary btn-sm" onclick="navigateTo(\'tickets\')">📥 Intake: ' + b.intake.length + '</button>' +
+      '    <button class="btn btn-secondary btn-sm" onclick="navigateTo(\'lab\')">🔬 Lab Bench: ' + b.lab.length + '</button>' +
+      '    <button class="btn btn-secondary btn-sm" onclick="navigateTo(\'service-batteries\')">🔋 Loaners: ' + b.loaners.length + '</button>' +
+      '    <button class="btn btn-secondary btn-sm" onclick="navigateTo(\'pending-company\')">📦 Dispatch Staging: ' + b.staging.length + '</button>' +
+      '    <button class="btn btn-secondary btn-sm" onclick="navigateTo(\'replacement-pending\')">🚚 In Transit: ' + b.transit.length + '</button>' +
+      '    <button class="btn btn-secondary btn-sm" onclick="navigateTo(\'stock-tasks\')">✍️ ERP & Handover: ' + b.erp.length + '</button>' +
+      '  </div>' +
+      '</div>';
+    el.style.display = 'flex';
+  }
+
+  function setText(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  }
+
+  // ─── EXPOSED GLOBAL CONTROLS ───────────────────────────────────────────────
+
+  global.renderShop3dView = renderShop3dView;
+  global.pauseShop3dLoop = pauseShop3dLoop;
+  global.shop3dSelectPreset = flyToPreset;
+  global.closeShop3dInspector = closeShop3dInspector;
+
+  global.toggleShop3dTheme = function() {
+    applyThemeLighting(STATE.theme === 'day' ? 'night' : 'day');
+  };
+
+  global.toggleShop3dLabels = function() {
+    STATE.showLabels = !STATE.showLabels;
+    updateToolbarUI();
+    projectZoneLabels();
+  };
+
+  global.toggleShop3dSampleMode = function() {
+    STATE.sampleMode = !STATE.sampleMode;
+    closeShop3dInspector();
+    updateToolbarUI();
+    syncShopUnits(true);
+  };
+
+  global.handleShop3dSearch = function(val) {
+    STATE.searchQuery = val || '';
+    applySearchHighlight();
+  };
+
+  global.resetShop3dCamera = function() {
+    STATE.searchQuery = '';
+    var inp = document.getElementById('shop3d-search-input');
+    if (inp) inp.value = '';
+    closeShop3dInspector();
+    applySearchHighlight();
+    flyToPreset('overview');
+  };
+})(window);
+</script>

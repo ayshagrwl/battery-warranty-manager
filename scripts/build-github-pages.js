@@ -14,11 +14,15 @@ console.log('Building standalone GitHub Pages application...');
 const indexTemplate = fs.readFileSync(path.join(appsScriptDir, 'Index.html'), 'utf8');
 const styles = fs.readFileSync(path.join(appsScriptDir, 'styles.html'), 'utf8');
 const app = fs.readFileSync(path.join(appsScriptDir, 'app.html'), 'utf8');
+const shop3d = fs.existsSync(path.join(appsScriptDir, 'shop3d.html'))
+  ? fs.readFileSync(path.join(appsScriptDir, 'shop3d.html'), 'utf8')
+  : '';
 
 let html = indexTemplate;
 html = html.replace(/<\?=\s*companyName\s*\?>/g, 'Amaron Battery Hub & Service Care');
 html = html.replace(/<\?!=\s*include\('styles'\);\s*\?>/g, styles);
 html = html.replace(/<\?!=\s*include\('app'\);\s*\?>/g, app);
+html = html.replace(/<\?!=\s*include\('shop3d'\);\s*\?>/g, shop3d);
 
 const targetFile = path.join(rootDir, 'index.html');
 fs.writeFileSync(targetFile, html, 'utf8');

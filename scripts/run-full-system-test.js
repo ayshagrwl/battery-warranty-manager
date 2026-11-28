@@ -120,6 +120,7 @@ async function runTests() {
     'apps-script/AuditService.gs',
     'apps-script/Index.html',
     'apps-script/app.html',
+    'apps-script/shop3d.html',
     'apps-script/styles.html'
   ];
 
@@ -132,6 +133,7 @@ async function runTests() {
   const indexContent = fs.readFileSync(path.join(__dirname, '..', 'apps-script/Index.html'), 'utf8');
   assert(indexContent.includes('include(\'styles\')'), 'Index.html properly includes styles component');
   assert(indexContent.includes('include(\'app\')'), 'Index.html properly includes app controller');
+  assert(indexContent.includes('include(\'shop3d\')'), 'Index.html properly includes 3D shop floor engine');
 
   // TEST SUITE 3: Business Logic & Rules Engine Simulation
   console.log(`\n${colors.bold}SUITE 3: Core Battery Warranty Business Rules Engine${colors.reset}`);
@@ -283,6 +285,8 @@ async function runTests() {
   // 6.2 Node.js VM runtime simulation of client script
   const vm = require('vm');
   let appJs = appHtmlContent.replace(/<\/?script>/g, '');
+  const shop3dHtmlContent = fs.readFileSync(path.join(__dirname, '..', 'apps-script/shop3d.html'), 'utf8');
+  let shop3dJs = shop3dHtmlContent.replace(/<\/?script>/g, '');
 
   const elements = {};
   function getEl(id) {
@@ -384,6 +388,7 @@ async function runTests() {
   vm.createContext(vmContext);
   vm.runInContext('var BWMS;', vmContext);
   vm.runInContext(appJs, vmContext);
+  vm.runInContext(shop3dJs, vmContext);
   vmContext.BWMS = vmContext.window.BWMS;
 
   // Populate test data
@@ -417,8 +422,8 @@ async function runTests() {
     { action: 'TICKET_CREATE', entity_type: 'Tickets', entity_id: 'TKT-0001', user_email: 'staff@test.com', details: 'Created ticket', timestamp: '2026-10-10' }
   ];
 
-  // Verify all 12 view navigations execute without runtime errors
-  const views = ['dashboard', 'tickets', 'lab', 'claims', 'pending-company', 'replacement-pending', 'stock-tasks', 'challans', 'service-batteries', 'reports', 'audit', 'settings'];
+  // Verify all 13 view navigations execute without runtime errors
+  const views = ['dashboard', 'shop-3d', 'tickets', 'lab', 'claims', 'pending-company', 'replacement-pending', 'stock-tasks', 'challans', 'service-batteries', 'reports', 'audit', 'settings'];
   let viewsOk = true;
   for (const v of views) {
     try {
@@ -428,7 +433,7 @@ async function runTests() {
       console.error('Error navigating to ' + v + ':', e);
     }
   }
-  assert(viewsOk, 'All 12 views navigate and render seamlessly from in-memory store without runtime error');
+  assert(viewsOk, 'All 13 views (including 3D shop floor) navigate and render seamlessly from in-memory store without runtime error');
 
   // Verify action renderers
   let actionsOk = true;
